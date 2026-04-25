@@ -6,18 +6,20 @@ import {
   deleteSubscription as deleteSubscriptionService,
 } from '../services/subscriptions'
 
+const DEFAULT_CATEGORIES = [
+  'Entretenimiento',
+  'Productividad',
+  'Música',
+  'Nube',
+  'Deportes',
+  'Noticias',
+  'Educación',
+  'Otros',
+]
+
 export const useStore = create((set, get) => ({
   subscriptions: [],
-  categories: [
-    'Entretenimiento',
-    'Productividad',
-    'Música',
-    'Nube',
-    'Deportes',
-    'Noticias',
-    'Educación',
-    'Otros',
-  ],
+  categories: DEFAULT_CATEGORIES,
   currency: 'MXN',
   loadingSubscriptions: false,
 
@@ -77,4 +79,11 @@ export const useStore = create((set, get) => ({
   setCurrency: (currency) => set({ currency }),
 
   clearSubscriptions: () => set({ subscriptions: [] }),
+
+  // NUEVA FUNCIÓN AÑADIDA AQUÍ
+  clearAll: () => set({ 
+    subscriptions: [],
+    categories: DEFAULT_CATEGORIES,
+    currency: 'MXN'
+  }),
 }))

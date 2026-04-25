@@ -5,6 +5,7 @@ import SubForm from '../components/subscriptions/SubForm'
 
 const MONTHS = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre']
 const DAYS = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb']
+const DAYS_MOBILE = ['D','L','M','M','J','V','S']
 
 export default function Calendar() {
   const { subscriptions, categories, addSubscription, updateSubscription } = useStore()
@@ -43,6 +44,21 @@ export default function Calendar() {
     return map
   }, [subscriptions, year, month])
 
+  const monthList = useMemo(() => {
+    const rows = []
+
+    Object.entries(dayMap).forEach(([day, subs]) => {
+      subs.forEach((sub) => {
+        rows.push({
+          ...sub,
+          occurrenceDay: Number(day),
+        })
+      })
+    })
+
+    return rows.sort((a, b) => a.occurrenceDay - b.occurrenceDay).slice(0, 12)
+  }, [dayMap])
+
   const handleSubClick = (sub) => {
     setSelectedSub(sub)
     setShowForm(true)
@@ -64,10 +80,26 @@ export default function Calendar() {
   }
 
   return (
-    <div style={{ padding: '1.5rem' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.25rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-          <button onClick={() => changeMonth(-1)} style={btnStyle}>
+    <div className="calendar-page" style={{ padding: '1.5rem' }}>
+      <div
+        className="calendar-header"
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '0.75rem',
+          marginBottom: '1.25rem',
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.75rem',
+            minWidth: 0,
+          }}
+        >
+          <button onClick={() => changeMonth(-1)} style={btnStyle} aria-label="Mes anterior">
             <ChevronLeft size={16} />
           </button>
 
@@ -78,12 +110,13 @@ export default function Calendar() {
               color: 'var(--color-text)',
               minWidth: 160,
               textAlign: 'center',
+              margin: 0,
             }}
           >
             {MONTHS[month]} {year}
           </h2>
 
-          <button onClick={() => changeMonth(1)} style={btnStyle}>
+          <button onClick={() => changeMonth(1)} style={btnStyle} aria-label="Mes siguiente">
             <ChevronRight size={16} />
           </button>
         </div>
@@ -93,13 +126,13 @@ export default function Calendar() {
             setMonth(now.getMonth())
             setYear(now.getFullYear())
           }}
-          style={{ ...btnStyle, fontSize: '0.8125rem', padding: '0.375rem 0.75rem' }}
+          style={{ ...btnStyle, fontSize: '0.8125rem', padding: '0.375rem 0.75rem', whiteSpace: 'nowrap' }}
         >
           Hoy
         </button>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '0.25rem', marginBottom: '0.5rem' }}>
+      <div className="calendar-labels desktop-days" style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '0.25rem', marginBottom: '0.5rem' }}>
         {DAYS.map((d) => (
           <div
             key={d}
@@ -118,9 +151,28 @@ export default function Calendar() {
         ))}
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '0.25rem' }}>
+      <div className="calendar-labels mobile-days" style={{ display: 'none', gridTemplateColumns: 'repeat(7, 1fr)', gap: '0.25rem', marginBottom: '0.5rem' }}>
+        {DAYS_MOBILE.map((d, i) => (
+          <div
+            key={d + i}
+            style={{
+              textAlign: 'center',
+              fontSize: '0.7rem',
+              fontWeight: 700,
+              textTransform: 'uppercase',
+              letterSpacing: '0.05em',
+              color: 'var(--color-text-muted)',
+              padding: '0.25rem',
+            }}
+          >
+            {d}
+          </div>
+        ))}
+      </div>
+
+      <div className="calendar-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '0.25rem' }}>
         {Array.from({ length: firstDay }).map((_, i) => (
-          <div key={'e' + i} />
+          <div key={'e' + i} className="calendar-empty-cell" />
         ))}
 
         {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((d) => {
@@ -134,8 +186,9 @@ export default function Calendar() {
           return (
             <div
               key={d}
+              className="calendar-day"
               style={{
-                minHeight: 76,
+                minHeight: 88,
                 background: 'var(--color-surface)',
                 border: `1px solid ${isToday ? 'var(--color-primary)' : 'var(--color-divider)'}`,
                 borderRadius: '0.5rem',
@@ -145,6 +198,7 @@ export default function Calendar() {
                 overflow: 'hidden',
                 transition: 'border-color 0.2s ease',
                 cursor: subs.length > 0 ? 'pointer' : 'default',
+                minWidth: 0,
               }}
             >
               <div
@@ -166,6 +220,7 @@ export default function Calendar() {
                     handleSubClick(s)
                   }}
                   title={`${s.name} • $${s.price} • Click para editar`}
+                  className="calendar-chip"
                   style={{
                     fontSize: '0.65rem',
                     fontWeight: 600,
@@ -206,6 +261,76 @@ export default function Calendar() {
             </div>
           )
         })}
+      </div>
+
+      <div className="calendar-mobile-list" style={{ display: 'none', marginTop: '1.25rem' }}>
+        <h3
+          style={{
+            fontSize: '0.875rem',
+            fontWeight: 700,
+            color: 'var(--color-text)',
+            marginBottom: '0.875rem',
+          }}
+        >
+          Cobros del mes
+        </h3>
+
+        {!monthList.length ? (
+          <p style={{ fontSize: '0.8125rem', color: 'var(--color-text-muted)' }}>
+            No hay cobros este mes.
+          </p>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.625rem' }}>
+            {monthList.map((s, i) => (
+              <button
+                key={`${s.id}-${s.occurrenceDay}-${i}`}
+                onClick={() => handleSubClick(s)}
+                style={{
+                  width: '100%',
+                  background: 'var(--color-surface)',
+                  border: '1px solid var(--color-divider)',
+                  borderRadius: '0.75rem',
+                  padding: '0.875rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.75rem',
+                  textAlign: 'left',
+                  cursor: 'pointer',
+                }}
+              >
+                <div
+                  style={{
+                    width: 12,
+                    height: 12,
+                    borderRadius: 999,
+                    background: s.color,
+                    flexShrink: 0,
+                  }}
+                />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div
+                    style={{
+                      fontSize: '0.875rem',
+                      fontWeight: 600,
+                      color: 'var(--color-text)',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
+                    {s.name}
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
+                    Día {s.occurrenceDay}
+                  </div>
+                </div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)', flexShrink: 0 }}>
+                  Editar
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {showForm && (
@@ -262,6 +387,61 @@ export default function Calendar() {
           </div>
         </div>
       )}
+
+      <style>{`
+        @media (max-width: 768px) {
+          .calendar-page {
+            padding: 1rem !important;
+          }
+
+          .calendar-header {
+            align-items: stretch !important;
+            flex-direction: column !important;
+          }
+
+          .calendar-header > div:first-child {
+            justify-content: space-between;
+          }
+
+          .calendar-header h2 {
+            min-width: 0 !important;
+            flex: 1;
+            font-size: 0.95rem !important;
+          }
+
+          .calendar-day {
+            min-height: 72px !important;
+          }
+
+          .calendar-chip {
+            font-size: 0.6rem !important;
+            padding: 1px 3px !important;
+          }
+        }
+
+        @media (max-width: 640px) {
+          .desktop-days {
+            display: none !important;
+          }
+
+          .mobile-days {
+            display: grid !important;
+          }
+
+          .calendar-day {
+            min-height: 64px !important;
+            padding: 0.25rem !important;
+          }
+
+          .calendar-day .calendar-chip:nth-of-type(n+3) {
+            display: none !important;
+          }
+
+          .calendar-mobile-list {
+            display: block !important;
+          }
+        }
+      `}</style>
     </div>
   )
 }

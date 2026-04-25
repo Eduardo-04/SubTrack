@@ -10,7 +10,8 @@ import { useToast } from '../components/ui/Toast'
 import { CreditCard, Trash2, Pencil, Inbox } from 'lucide-react'
 
 const inp = {
-  padding: '0.5rem 0.75rem',
+  width: '100%',
+  padding: '0.75rem 0.875rem',
   background: 'var(--color-surface)',
   border: '1px solid var(--color-border)',
   borderRadius: '0.5rem',
@@ -18,6 +19,7 @@ const inp = {
   fontSize: '0.875rem',
   outline: 'none',
   fontFamily: 'inherit',
+  minHeight: 44,
 }
 
 export default function Subscriptions() {
@@ -93,16 +95,18 @@ export default function Subscriptions() {
   }
 
   return (
-    <div style={{ padding: '1.5rem' }}>
-      <div style={{ display: 'flex', gap: '0.625rem', marginBottom: '1.25rem', flexWrap: 'wrap' }}>
+    <div className="subscriptions-page" style={{ padding: '1.5rem' }}>
+      <div className="filters-row" style={{ display: 'flex', gap: '0.625rem', marginBottom: '1.25rem', flexWrap: 'wrap' }}>
         <input
-          style={{ ...inp, maxWidth: 260 }}
+          style={inp}
+          className="sub-filter-input"
           placeholder="Buscar..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
         <select
-          style={{ ...inp, maxWidth: 180 }}
+          style={inp}
+          className="sub-filter-select"
           value={catFilter}
           onChange={(e) => setCat(e.target.value)}
         >
@@ -114,7 +118,8 @@ export default function Subscriptions() {
           ))}
         </select>
         <select
-          style={{ ...inp, maxWidth: 150 }}
+          style={inp}
+          className="sub-filter-select"
           value={statusFilter}
           onChange={(e) => setStatus(e.target.value)}
         >
@@ -126,7 +131,7 @@ export default function Subscriptions() {
       </div>
 
       {!filtered.length ? (
-        <div style={{ textAlign: 'center', padding: '4rem 2rem', color: 'var(--color-text-muted)' }}>
+        <div style={{ textAlign: 'center', padding: '4rem 1.5rem', color: 'var(--color-text-muted)' }}>
           <Inbox size={40} style={{ margin: '0 auto 1rem', display: 'block', color: 'var(--color-text-faint)' }} />
           <p style={{ fontSize: '0.875rem' }}>
             No hay suscripciones.{' '}
@@ -149,7 +154,7 @@ export default function Subscriptions() {
           </p>
         </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px,100%), 1fr))', gap: '1rem' }}>
+        <div className="sub-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px,100%), 1fr))', gap: '1rem' }}>
           {filtered.map((s) => (
             <SubCard
               key={s.id}
@@ -184,6 +189,29 @@ export default function Subscriptions() {
           />
         )}
       </Modal>
+
+      <style>{`
+        @media (max-width: 640px) {
+          .subscriptions-page {
+            padding: 1rem !important;
+          }
+
+          .filters-row {
+            flex-direction: column;
+            gap: 0.75rem !important;
+          }
+
+          .sub-filter-input,
+          .sub-filter-select {
+            max-width: none !important;
+            width: 100% !important;
+          }
+
+          .sub-grid {
+            grid-template-columns: 1fr !important;
+          }
+        }
+      `}</style>
     </div>
   )
 }
@@ -204,17 +232,29 @@ function DetailView({ sub, currency, onEdit, onDelete }) {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
+            flexShrink: 0,
           }}
         >
           <CreditCard size={18} color="white" />
         </div>
-        <div>
-          <h3 style={{ fontSize: '1.125rem', fontWeight: 700, color: 'var(--color-text)' }}>{sub.name}</h3>
+        <div style={{ minWidth: 0 }}>
+          <h3
+            style={{
+              fontSize: '1.125rem',
+              fontWeight: 700,
+              color: 'var(--color-text)',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {sub.name}
+          </h3>
           <Badge label={statusCfg.label} color={statusCfg.color} />
         </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '1.25rem' }}>
+      <div className="detail-kpis" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '1.25rem' }}>
         {[
           { label: 'Precio', value: formatCurrency(sub.price, currency), sub: CYCLE_LABEL[sub.cycle] },
           { label: 'Mensual equiv.', value: formatCurrency(monthly, currency), sub: `${formatCurrency(monthly * 12, currency)}/año` },
@@ -225,12 +265,13 @@ function DetailView({ sub, currency, onEdit, onDelete }) {
               background: 'var(--color-surface-2, #201f1d)',
               borderRadius: '0.5rem',
               padding: '0.875rem',
+              minWidth: 0,
             }}
           >
             <p style={{ fontSize: '0.7rem', color: 'var(--color-text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '0.25rem' }}>
               {x.label}
             </p>
-            <p style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--color-text)', fontVariantNumeric: 'tabular-nums' }}>
+            <p style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--color-text)', fontVariantNumeric: 'tabular-nums', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {x.value}
             </p>
             <p style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>{x.sub}</p>
@@ -254,16 +295,17 @@ function DetailView({ sub, currency, onEdit, onDelete }) {
               borderBottom: '1px solid var(--color-divider)',
               padding: '0.5rem 0',
               fontSize: '0.8125rem',
+              gap: '1rem',
             }}
           >
             <span style={{ color: 'var(--color-text-muted)' }}>{k}</span>
-            <span style={{ color: 'var(--color-text)', fontWeight: 500, textAlign: 'right', maxWidth: '60%' }}>
+            <span style={{ color: 'var(--color-text)', fontWeight: 500, textAlign: 'right', maxWidth: '60%', overflowWrap: 'anywhere' }}>
               {v}
             </span>
           </div>
         ))}
 
-      <div style={{ display: 'flex', gap: '0.625rem', justifyContent: 'flex-end', marginTop: '1.25rem' }}>
+      <div className="detail-actions" style={{ display: 'flex', gap: '0.625rem', justifyContent: 'flex-end', marginTop: '1.25rem', flexWrap: 'wrap' }}>
         <Button variant="danger" onClick={onDelete}>
           <Trash2 size={14} /> Eliminar
         </Button>
@@ -271,6 +313,23 @@ function DetailView({ sub, currency, onEdit, onDelete }) {
           <Pencil size={14} /> Editar
         </Button>
       </div>
+
+      <style>{`
+        @media (max-width: 640px) {
+          .detail-kpis {
+            grid-template-columns: 1fr !important;
+          }
+
+          .detail-actions {
+            justify-content: stretch !important;
+          }
+
+          .detail-actions > * {
+            flex: 1;
+            justify-content: center;
+          }
+        }
+      `}</style>
     </div>
   )
 }

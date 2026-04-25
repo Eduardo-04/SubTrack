@@ -1,41 +1,169 @@
 import { useState, useEffect } from 'react'
 import { useStore } from '../store/useStore'
 import { useToast } from '../components/ui/Toast'
-import { Plus, X, Database, LogOut } from 'lucide-react'
+import {
+  Plus, Database, LogOut, User, CreditCard,
+  Tags, AlertTriangle, Camera, Loader2, Check
+} from 'lucide-react'
 import Button from '../components/ui/Button'
 import { supabase } from '../services/supabase'
 
-const inp = { padding: '0.5rem 0.75rem', background: 'var(--color-surface-2, #201f1d)', border: '1px solid var(--color-border)', borderRadius: '0.5rem', color: 'var(--color-text)', fontSize: '0.875rem', outline: 'none', fontFamily: 'inherit' }
-const sec = { background: 'var(--color-surface)', border: '1px solid color-mix(in oklch, var(--color-text) 8%, transparent)', borderRadius: '0.75rem', padding: '1.5rem', marginBottom: '1rem' }
-const h3  = { fontSize: '0.875rem', fontWeight: 700, color: 'var(--color-text)', marginBottom: '0.75rem' }
-
 export default function Settings() {
-  const { currency, setCurrency, categories, addCategory, removeCategory, clearAll, loadSubscriptions } = useStore()
+  const store = useStore()
+  const {
+    currency,
+    setCurrency,
+    categories,
+    addCategory,
+    removeCategory,
+    loadSubscriptions,
+    clearAll
+  } = store
+
   const toast = useToast()
+
   const [newCat, setNewCat] = useState('')
   const [user, setUser] = useState(null)
+  const [fullName, setFullName] = useState('')
   const [loading, setLoading] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  const [savingName, setSavingName] = useState(false)
+  const [avatarUrl, setAvatarUrl] = useState(null)
 
   useEffect(() => {
-    // Obtener usuario actual
-    supabase.auth.getUser().then(({ data }) => {
-      if (data?.user) setUser(data.user)
-    })
+    getInitialData()
   }, [])
 
-  const handleAddCat = () => {
-    const v = newCat.trim()
-    if (!v || categories.includes(v)) return
-    addCategory(v)
-    setNewCat('')
-    toast(`✅ Categoría "${v}" añadida`)
+  const getInitialData = async () => {
+    try {
+      const {
+        data: { user }
+      } = await supabase.auth.getUser()
+
+      if (user) {
+        setUser(user)
+        setFullName(user.user_metadata?.full_name || '')
+        setAvatarUrl(user.user_metadata?.avatar_url || null)
+      }
+    } catch (error) {
+      console.error(error)
+      toast('❌ Error al cargar los datos del perfil')
+    }
   }
 
-  const handleSyncFromSupabase = async () => {
+  const handleUpdateName = async () => {
+    try {
+      setSavingName(true)
+
+      const { error } = await supabase.auth.updateUser({
+        data: { full_name: fullName.trim() }
+      })
+
+      if (error) throw error
+
+      toast('✅ Nombre actualizado')
+    } catch (error) {
+      console.error(error)
+      toast('❌ Error al actualizar')
+    } finally {
+      setSavingName(false)
+    }
+  }
+
+  const uploadAvatar = async (event) => {
+    const input = event.target
+
+    try {
+      if (!user) {
+        toast('❌ No hay usuario autenticado')
+        return
+      }
+
+      if (!input.files || input.files.length === 0) {
+        return
+      }
+
+      setUploading(true)
+
+      const file = input.files[0]
+
+      if (!file.type.startsWith('image/')) {
+        toast('❌ Solo se permiten imágenes')
+        return
+      }
+
+      if (file.size > 2 * 1024 * 1024) {
+        toast('❌ La imagen no debe superar los 2MB')
+        return
+      }
+
+      const fileExt = file.name.split('.').pop()?.toLowerCase() || 'jpg'
+      const safeExt = ['jpg', 'jpeg', 'png', 'webp'].includes(fileExt) ? fileExt : 'jpg'
+      const timestamp = Date.now()
+      const newFilePath = `${user.id}/avatar_${timestamp}.${safeExt}`
+
+      const { error: uploadError } = await supabase.storage
+        .from('avatar')
+        .upload(newFilePath, file, {
+          upsert: false,
+          cacheControl: '3600'
+        })
+
+      if (uploadError) throw uploadError
+
+      const {
+        data: { publicUrl }
+      } = supabase.storage
+        .from('avatar')
+        .getPublicUrl(newFilePath)
+
+      const { error: updateError } = await supabase.auth.updateUser({
+        data: { avatar_url: publicUrl }
+      })
+
+      if (updateError) throw updateError
+
+      const { data: files, error: listError } = await supabase.storage
+        .from('avatar')
+        .list(`${user.id}/`, {
+          limit: 100,
+          offset: 0,
+          sortBy: { column: 'name', order: 'asc' }
+        })
+
+      if (listError) throw listError
+
+      const filesToDelete =
+        (files || [])
+          .map((f) => `${user.id}/${f.name}`)
+          .filter((path) => path !== newFilePath)
+
+      if (filesToDelete.length > 0) {
+        const { error: removeError } = await supabase.storage
+          .from('avatar')
+          .remove(filesToDelete)
+
+        if (removeError) {
+          console.error('Error al borrar avatars anteriores:', removeError)
+        }
+      }
+
+      setAvatarUrl(publicUrl)
+      toast('✅ Foto actualizada correctamente')
+    } catch (error) {
+      console.error(error)
+      toast(`❌ Error al subir la foto: ${error.message || 'inténtalo de nuevo'}`)
+    } finally {
+      setUploading(false)
+      input.value = ''
+    }
+  }
+
+  const handleSync = async () => {
     setLoading(true)
     try {
       await loadSubscriptions()
-      toast('✅ Datos sincronizados desde Supabase')
+      toast('✅ Datos sincronizados')
     } catch (error) {
       console.error(error)
       toast('❌ Error al sincronizar')
@@ -45,110 +173,446 @@ export default function Settings() {
   }
 
   const handleLogout = async () => {
-    const { error } = await supabase.auth.signOut()
-    if (error) {
-      toast(`❌ ${error.message}`)
-      return
-    }
+    await supabase.auth.signOut()
     toast('👋 Sesión cerrada')
-    // Recargar la página para volver al login
     window.location.href = '/'
   }
 
+  const handleAddCat = () => {
+    const value = newCat.trim()
+    if (!value || categories.includes(value)) return
+
+    addCategory(value)
+    setNewCat('')
+    toast(`✅ Categoría "${value}" añadida`)
+  }
+
+  const deleteAccount = async () => {
+    if (!confirm('⚠️ ¿Estás seguro? Se borrará tu cuenta y TODOS tus datos.')) return
+
+    try {
+      setLoading(true)
+
+      const {
+        data: { user }
+      } = await supabase.auth.getUser()
+
+      if (user) {
+        try {
+          const { data: files } = await supabase.storage
+            .from('avatar')
+            .list(`${user.id}/`)
+
+          if (files && files.length > 0) {
+            const filesToDelete = files.map((f) => `${user.id}/${f.name}`)
+
+            await supabase.storage
+              .from('avatar')
+              .remove(filesToDelete)
+          }
+        } catch (e) {
+          console.log('No se pudieron eliminar las fotos:', e)
+        }
+
+        await supabase.from('subscriptions').delete().eq('user_id', user.id)
+
+        const { error } = await supabase.rpc('delete_account')
+        if (error) throw error
+      }
+
+      if (typeof clearAll === 'function') clearAll()
+
+      toast('🗑️ Cuenta eliminada')
+      await supabase.auth.signOut()
+      window.location.href = '/'
+    } catch (error) {
+      console.error(error)
+      toast(`❌ Error: ${error.message}`)
+    } finally {
+      setLoading(false)
+    }
+  }
+
   return (
-    <div style={{ padding: '1.5rem', maxWidth: 600 }}>
+    <div style={styles.container}>
+      <div style={styles.header}>
+        <h1 style={styles.title}>Ajustes</h1>
+        <p style={styles.subtitle}>Gestiona tu cuenta y preferencias</p>
+      </div>
 
-      {/* Información de usuario */}
-      <section style={sec}>
-        <h3 style={h3}>Cuenta</h3>
-        {user && (
-          <div style={{ marginBottom: '1rem' }}>
-            <p style={{ fontSize: '0.875rem', color: 'var(--color-text)' }}>
-              <strong>Email:</strong> {user.email}
-            </p>
-            <p style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-              <strong>Usuario ID:</strong> {user.id.slice(0, 8)}...
-            </p>
+      <Section icon={User} title="Mi Perfil">
+        <div style={styles.profileContent}>
+          <div style={styles.avatarSection}>
+            <div style={styles.avatarContainer}>
+              {avatarUrl ? (
+                <img
+                  src={avatarUrl}
+                  alt="Avatar"
+                  style={styles.avatar}
+                />
+              ) : (
+                <div style={styles.avatarPlaceholder}>
+                  {fullName?.charAt(0).toUpperCase() || user?.email?.charAt(0).toUpperCase() || 'U'}
+                </div>
+              )}
+
+              <label style={styles.uploadBtn}>
+                {uploading ? <Loader2 size={14} className="spin" /> : <Camera size={14} />}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/jpg"
+                  onChange={uploadAvatar}
+                  disabled={uploading}
+                  hidden
+                />
+              </label>
+            </div>
           </div>
-        )}
-        <Button variant="ghost" onClick={handleLogout} style={{ color: 'var(--color-error)' }}>
-          <LogOut size={15} /> Cerrar sesión
-        </Button>
-      </section>
 
-      {/* Moneda */}
-      <section style={sec}>
-        <h3 style={h3}>Moneda</h3>
-        <select style={{ ...inp, maxWidth: 240 }} value={currency} onChange={e => { setCurrency(e.target.value); toast('💱 Moneda actualizada') }}>
+          <div style={styles.userInfo}>
+            <div style={styles.field}>
+              <label style={styles.label}>NOMBRE COMPLETO</label>
+              <div style={styles.nameRow}>
+                <input
+                  style={styles.input}
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="Tu nombre"
+                />
+                <Button
+                  onClick={handleUpdateName}
+                  disabled={savingName || !fullName.trim()}
+                  style={styles.iconBtn}
+                >
+                  {savingName ? <Loader2 size={16} className="spin" /> : <Check size={16} />}
+                </Button>
+              </div>
+            </div>
+
+            <div style={styles.field}>
+              <label style={styles.label}>CORREO ELECTRÓNICO</label>
+              <p style={styles.email}>{user?.email}</p>
+            </div>
+
+            <Button variant="ghost" onClick={handleLogout} style={styles.logoutBtn}>
+              <LogOut size={15} /> Cerrar sesión
+            </Button>
+          </div>
+        </div>
+      </Section>
+
+      <Section icon={CreditCard} title="Preferencias Regionales">
+        <label style={styles.label}>MONEDA PRINCIPAL</label>
+        <select
+          style={styles.select}
+          value={currency}
+          onChange={(e) => {
+            setCurrency(e.target.value)
+            toast('💱 Moneda actualizada')
+          }}
+        >
           <option value="MXN">MXN — Peso mexicano</option>
           <option value="USD">USD — Dólar estadounidense</option>
           <option value="EUR">EUR — Euro</option>
           <option value="COP">COP — Peso colombiano</option>
           <option value="ARS">ARS — Peso argentino</option>
         </select>
-      </section>
+      </Section>
 
-      {/* Categorías */}
-      <section style={sec}>
-        <h3 style={h3}>Categorías</h3>
-        <p style={{ fontSize: '0.8125rem', color: 'var(--color-text-muted)', marginBottom: '1rem' }}>Organiza tus suscripciones con categorías personalizadas.</p>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1rem' }}>
-          {categories.map(c => (
-            <div key={c} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.375rem', background: 'var(--color-surface-2, #201f1d)', border: '1px solid var(--color-border)', borderRadius: 99, padding: '0.25rem 0.625rem' }}>
-              <span style={{ fontSize: '0.8125rem', color: 'var(--color-text)' }}>{c}</span>
-              <button onClick={() => removeCategory(c)} style={{ background: 'none', border: 'none', color: 'var(--color-text-muted)', cursor: 'pointer', display: 'flex', padding: 0 }} aria-label={`Eliminar ${c}`}>
-                <X size={12} />
-              </button>
+      <Section icon={Tags} title="Mis Categorías">
+        <p style={styles.desc}>Añade o elimina etiquetas para organizar tus suscripciones</p>
+
+        <div style={styles.tags}>
+          {categories.map((c) => (
+            <div key={c} style={styles.tag}>
+              <span>{c}</span>
+              <button onClick={() => removeCategory(c)} style={styles.tagDelete}>✕</button>
             </div>
           ))}
         </div>
-        <div style={{ display: 'flex', gap: '0.5rem' }}>
-          <input style={{ ...inp, flex: 1 }} value={newCat} onChange={e => setNewCat(e.target.value)} placeholder="Nueva categoría..." onKeyDown={e => e.key === 'Enter' && handleAddCat()} />
-          <Button onClick={handleAddCat}><Plus size={15} /></Button>
+
+        <div style={styles.addCatRow}>
+          <input
+            style={{ ...styles.input, flex: 1 }}
+            value={newCat}
+            onChange={(e) => setNewCat(e.target.value)}
+            placeholder="Nueva categoría..."
+            onKeyDown={(e) => e.key === 'Enter' && handleAddCat()}
+          />
+          <Button onClick={handleAddCat} style={styles.iconBtn}>
+            <Plus size={18} />
+          </Button>
         </div>
-      </section>
+      </Section>
 
-      {/* Supabase Sync */}
-      <section style={sec}>
-        <h3 style={h3}>Supabase / Sincronización</h3>
-        <p style={{ fontSize: '0.8125rem', color: 'var(--color-text-muted)', marginBottom: '1rem' }}>
-          Tus datos están guardados automáticamente en Supabase. Puedes forzar una sincronización manual aquí.
-        </p>
-        <Button onClick={handleSyncFromSupabase} disabled={loading}>
-          <Database size={15} /> {loading ? 'Sincronizando...' : 'Sincronizar ahora'}
+      <Section icon={Database} title="Datos y Sincronización">
+        <p style={styles.desc}>Descarga la última versión de tus datos guardados en la nube</p>
+        <Button onClick={handleSync} disabled={loading} style={styles.syncBtn}>
+          <Database size={16} /> {loading ? 'Sincronizando...' : 'Forzar sincronización'}
         </Button>
-      </section>
+      </Section>
 
-      {/* Zona de peligro */}
-      <section style={{ ...sec, background: 'color-mix(in oklch, var(--color-error) 5%, var(--color-surface))', borderColor: 'color-mix(in oklch, var(--color-error) 20%, transparent)' }}>
-        <h3 style={{ ...h3, color: 'var(--color-error)' }}>Zona de peligro</h3>
-        <p style={{ fontSize: '0.8125rem', color: 'var(--color-text-muted)', marginBottom: '1rem' }}>Elimina todos tus datos locales y de Supabase. Esta acción no se puede deshacer.</p>
-        <Button variant="danger" onClick={async () => { 
-          if (confirm('¿Eliminar TODOS los datos? Esta acción es permanente.')) {
-            try {
-              // Eliminar todas las suscripciones del usuario
-              const { data: { user } } = await supabase.auth.getUser()
-              if (user) {
-                const { error } = await supabase
-                  .from('subscriptions')
-                  .delete()
-                  .eq('user_id', user.id)
-                
-                if (error) throw error
-              }
-              clearAll()
-              toast('🗑️ Todos los datos han sido eliminados')
-              // Recargar para actualizar la vista
-              window.location.reload()
-            } catch (error) {
-              console.error(error)
-              toast('❌ Error al eliminar los datos')
-            }
-          }
-        }}>
-          Eliminar todo
+      <Section icon={AlertTriangle} title="Zona de peligro" danger>
+        <p style={styles.desc}>Elimina tu cuenta permanentemente. Esta acción no se puede deshacer.</p>
+        <Button variant="danger" onClick={deleteAccount} disabled={loading} style={styles.dangerBtn}>
+          {loading ? 'Procesando...' : 'Borrar mi cuenta para siempre'}
         </Button>
-      </section>
+      </Section>
+
+      <style>{`
+        .spin {
+          animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+          to { transform: rotate(360deg); }
+        }
+
+        input:focus, select:focus {
+          border-color: var(--color-primary) !important;
+          outline: none;
+          box-shadow: 0 0 0 3px color-mix(in oklch, var(--color-primary) 15%, transparent);
+        }
+
+        button:active {
+          transform: scale(0.98);
+        }
+      `}</style>
     </div>
   )
+}
+
+function Section({ icon: Icon, title, children, danger }) {
+  return (
+    <section style={sectionStyles.container(danger)}>
+      <div style={sectionStyles.header}>
+        <div style={sectionStyles.icon(danger)}>
+          <Icon size={18} color={danger ? '#ef4444' : 'var(--color-primary)'} />
+        </div>
+        <h3 style={sectionStyles.title(danger)}>{title}</h3>
+      </div>
+      {children}
+    </section>
+  )
+}
+
+const styles = {
+  container: {
+    padding: '1rem',
+    maxWidth: '100%',
+    width: '100%'
+  },
+  header: {
+    marginBottom: '1.5rem',
+    textAlign: 'left'
+  },
+  title: {
+    fontSize: '1.75rem',
+    fontWeight: 800,
+    color: 'var(--color-text)',
+    margin: '0 0 0.25rem 0',
+    textAlign: 'left'
+  },
+  subtitle: {
+    fontSize: '0.875rem',
+    color: 'var(--color-text-muted)',
+    margin: 0,
+    textAlign: 'left'
+  },
+  profileContent: {
+    display: 'flex',
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: '1rem',
+    flexWrap: 'wrap'
+  },
+  avatarSection: {
+    flexShrink: 0
+  },
+  avatarContainer: {
+    position: 'relative',
+    width: '70px',
+    height: '70px'
+  },
+  avatar: {
+    width: '100%',
+    height: '100%',
+    borderRadius: '0.875rem',
+    objectFit: 'cover',
+    border: '2px solid var(--color-primary)'
+  },
+  avatarPlaceholder: {
+    width: '100%',
+    height: '100%',
+    borderRadius: '0.875rem',
+    background: 'linear-gradient(135deg, var(--color-primary), color-mix(in oklch, var(--color-primary) 50%, black))',
+    color: 'white',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    fontSize: '1.75rem',
+    fontWeight: 700
+  },
+  uploadBtn: {
+    position: 'absolute',
+    bottom: '-4px',
+    right: '-4px',
+    width: '26px',
+    height: '26px',
+    borderRadius: '50%',
+    background: 'var(--color-surface)',
+    border: '1px solid var(--color-border)',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    cursor: 'pointer',
+    boxShadow: '0 2px 6px rgba(0,0,0,0.1)',
+    transition: 'all 0.2s ease'
+  },
+  userInfo: {
+    flex: 1,
+    minWidth: '200px'
+  },
+  field: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '0.4rem',
+    marginBottom: '1rem'
+  },
+  label: {
+    fontSize: '0.65rem',
+    fontWeight: 700,
+    color: 'var(--color-text-muted)',
+    letterSpacing: '0.5px',
+    textAlign: 'left'
+  },
+  nameRow: {
+    display: 'flex',
+    gap: '0.5rem',
+    alignItems: 'center'
+  },
+  input: {
+    padding: '0.65rem 0.875rem',
+    background: 'var(--color-bg)',
+    border: '1px solid var(--color-border)',
+    borderRadius: '0.75rem',
+    color: 'var(--color-text)',
+    fontSize: '0.9rem',
+    width: '100%',
+    textAlign: 'left'
+  },
+  select: {
+    padding: '0.65rem 0.875rem',
+    background: 'var(--color-bg)',
+    border: '1px solid var(--color-border)',
+    borderRadius: '0.75rem',
+    color: 'var(--color-text)',
+    fontSize: '0.9rem',
+    width: '100%',
+    textAlign: 'left'
+  },
+  email: {
+    fontSize: '0.9rem',
+    color: 'var(--color-text)',
+    margin: 0,
+    padding: '0.65rem 0.875rem',
+    background: 'var(--color-bg)',
+    borderRadius: '0.75rem',
+    wordBreak: 'break-all',
+    textAlign: 'left'
+  },
+  logoutBtn: {
+    color: '#ef4444',
+    background: 'rgba(239, 68, 68, 0.08)',
+    fontSize: '0.8rem',
+    padding: '0.5rem 0.85rem',
+    width: 'fit-content',
+    marginTop: '0.25rem'
+  },
+  iconBtn: {
+    padding: '0 0.85rem'
+  },
+  desc: {
+    fontSize: '0.8rem',
+    color: 'var(--color-text-muted)',
+    marginBottom: '1rem',
+    lineHeight: 1.5,
+    textAlign: 'left'
+  },
+  tags: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: '0.5rem',
+    marginBottom: '1rem',
+    justifyContent: 'flex-start'
+  },
+  tag: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '0.3rem',
+    background: 'var(--color-bg)',
+    border: '1px solid var(--color-border)',
+    borderRadius: '0.5rem',
+    padding: '0.3rem 0.4rem 0.3rem 0.7rem',
+    fontSize: '0.8rem',
+    fontWeight: 500
+  },
+  tagDelete: {
+    background: 'none',
+    border: 'none',
+    color: 'var(--color-text-muted)',
+    cursor: 'pointer',
+    padding: '2px',
+    fontSize: '0.7rem',
+    borderRadius: '4px'
+  },
+  addCatRow: {
+    display: 'flex',
+    gap: '0.5rem',
+    alignItems: 'center'
+  },
+  syncBtn: {
+    width: '100%',
+    padding: '0.7rem'
+  },
+  dangerBtn: {
+    width: '100%',
+    padding: '0.7rem'
+  }
+}
+
+const sectionStyles = {
+  container: (danger) => ({
+    background: 'var(--color-surface)',
+    border: `1px solid ${danger ? 'rgba(239, 68, 68, 0.2)' : 'var(--color-divider)'}`,
+    borderRadius: '1rem',
+    padding: '1.25rem',
+    marginBottom: '1rem',
+    width: '100%',
+    textAlign: 'left'
+  }),
+  header: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '0.7rem',
+    marginBottom: '1.25rem',
+    justifyContent: 'flex-start'
+  },
+  icon: (danger) => ({
+    width: '32px',
+    height: '32px',
+    borderRadius: '0.6rem',
+    background: danger ? 'rgba(239, 68, 68, 0.1)' : 'rgba(var(--color-primary-rgb), 0.1)',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0
+  }),
+  title: (danger) => ({
+    fontSize: '1rem',
+    fontWeight: 700,
+    color: danger ? '#ef4444' : 'var(--color-text)',
+    margin: 0,
+    textAlign: 'left'
+  })
 }
