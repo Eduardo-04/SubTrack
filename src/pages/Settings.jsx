@@ -2,8 +2,21 @@ import { useState, useEffect } from 'react'
 import { useStore } from '../store/useStore'
 import { useToast } from '../components/ui/Toast'
 import {
-  Plus, Database, LogOut, User, CreditCard,
-  Tags, AlertTriangle, Camera, Loader2, Check
+  Plus,
+  Database,
+  LogOut,
+  User,
+  CreditCard,
+  Tags,
+  AlertTriangle,
+  Camera,
+  Loader2,
+  BadgeCheck,
+  Shield,
+  Mail,
+  Calendar,
+  Edit2,
+  Check,
 } from 'lucide-react'
 import Button from '../components/ui/Button'
 import { supabase } from '../services/supabase'
@@ -17,7 +30,7 @@ export default function Settings() {
     addCategory,
     removeCategory,
     loadSubscriptions,
-    clearAll
+    clearAll,
   } = store
 
   const toast = useToast()
@@ -29,6 +42,8 @@ export default function Settings() {
   const [uploading, setUploading] = useState(false)
   const [savingName, setSavingName] = useState(false)
   const [avatarUrl, setAvatarUrl] = useState(null)
+  const [isEditingName, setIsEditingName] = useState(false)
+  const [tempName, setTempName] = useState('')
 
   useEffect(() => {
     getInitialData()
@@ -37,12 +52,13 @@ export default function Settings() {
   const getInitialData = async () => {
     try {
       const {
-        data: { user }
+        data: { user },
       } = await supabase.auth.getUser()
 
       if (user) {
         setUser(user)
         setFullName(user.user_metadata?.full_name || '')
+        setTempName(user.user_metadata?.full_name || '')
         setAvatarUrl(user.user_metadata?.avatar_url || null)
       }
     } catch (error) {
@@ -52,15 +68,22 @@ export default function Settings() {
   }
 
   const handleUpdateName = async () => {
+    if (!tempName.trim()) {
+      toast('❌ El nombre no puede estar vacío')
+      return
+    }
+
     try {
       setSavingName(true)
 
       const { error } = await supabase.auth.updateUser({
-        data: { full_name: fullName.trim() }
+        data: { full_name: tempName.trim() },
       })
 
       if (error) throw error
 
+      setFullName(tempName.trim())
+      setIsEditingName(false)
       toast('✅ Nombre actualizado')
     } catch (error) {
       console.error(error)
@@ -100,25 +123,23 @@ export default function Settings() {
       const fileExt = file.name.split('.').pop()?.toLowerCase() || 'jpg'
       const safeExt = ['jpg', 'jpeg', 'png', 'webp'].includes(fileExt) ? fileExt : 'jpg'
       const timestamp = Date.now()
-      const newFilePath = `${user.id}/avatar_${timestamp}.${safeExt}`
+      const newFilePath = `${user.id}/avatar_${timestamp}.${safeExt}`;
 
       const { error: uploadError } = await supabase.storage
         .from('avatar')
         .upload(newFilePath, file, {
           upsert: false,
-          cacheControl: '3600'
+          cacheControl: '3600',
         })
 
       if (uploadError) throw uploadError
 
       const {
-        data: { publicUrl }
-      } = supabase.storage
-        .from('avatar')
-        .getPublicUrl(newFilePath)
+        data: { publicUrl },
+      } = supabase.storage.from('avatar').getPublicUrl(newFilePath)
 
       const { error: updateError } = await supabase.auth.updateUser({
-        data: { avatar_url: publicUrl }
+        data: { avatar_url: publicUrl },
       })
 
       if (updateError) throw updateError
@@ -128,15 +149,14 @@ export default function Settings() {
         .list(`${user.id}/`, {
           limit: 100,
           offset: 0,
-          sortBy: { column: 'name', order: 'asc' }
+          sortBy: { column: 'name', order: 'asc' },
         })
 
       if (listError) throw listError
 
-      const filesToDelete =
-        (files || [])
-          .map((f) => `${user.id}/${f.name}`)
-          .filter((path) => path !== newFilePath)
+      const filesToDelete = (files || [])
+        .map((f) => `${user.id}/${f.name}`)
+        .filter((path) => path !== newFilePath)
 
       if (filesToDelete.length > 0) {
         const { error: removeError } = await supabase.storage
@@ -173,9 +193,14 @@ export default function Settings() {
   }
 
   const handleLogout = async () => {
+    const confirm = window.confirm('¿Estás seguro de que quieres cerrar sesión?')
+    if (!confirm) return
+    
     await supabase.auth.signOut()
     toast('👋 Sesión cerrada')
-    window.location.href = '/'
+    setTimeout(() => {
+      window.location.href = '/'
+    }, 500)
   }
 
   const handleAddCat = () => {
@@ -188,13 +213,13 @@ export default function Settings() {
   }
 
   const deleteAccount = async () => {
-    if (!confirm('⚠️ ¿Estás seguro? Se borrará tu cuenta y TODOS tus datos.')) return
+    if (!confirm('⚠️ ¿Estás seguro? Esta acción es irreversible. Se borrará tu cuenta y TODOS tus datos.')) return
 
     try {
       setLoading(true)
 
       const {
-        data: { user }
+        data: { user },
       } = await supabase.auth.getUser()
 
       if (user) {
@@ -233,6 +258,11 @@ export default function Settings() {
     }
   }
 
+  // Formatear fecha de registro
+  const memberSince = user?.created_at 
+    ? new Date(user.created_at).toLocaleDateString('es-MX', { year: 'numeric', month: 'long' })
+    : ''
+
   return (
     <div style={styles.container}>
       <div style={styles.header}>
@@ -240,67 +270,107 @@ export default function Settings() {
         <p style={styles.subtitle}>Gestiona tu cuenta y preferencias</p>
       </div>
 
-      <Section icon={User} title="Mi Perfil">
-        <div style={styles.profileContent}>
-          <div style={styles.avatarSection}>
-            <div style={styles.avatarContainer}>
-              {avatarUrl ? (
-                <img
-                  src={avatarUrl}
-                  alt="Avatar"
-                  style={styles.avatar}
-                />
-              ) : (
-                <div style={styles.avatarPlaceholder}>
-                  {fullName?.charAt(0).toUpperCase() || user?.email?.charAt(0).toUpperCase() || 'U'}
-                </div>
-              )}
-
-              <label style={styles.uploadBtn}>
-                {uploading ? <Loader2 size={14} className="spin" /> : <Camera size={14} />}
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp,image/jpg"
-                  onChange={uploadAvatar}
-                  disabled={uploading}
-                  hidden
-                />
-              </label>
+      {/* Tarjeta de Perfil - Nuevo diseño tipo hero */}
+      <div style={profileStyles.card}>
+        {/* Fondo decorativo */}
+        <div style={profileStyles.backgroundDecoration} />
+        
+        <div style={profileStyles.content}>
+          {/* Avatar */}
+          <div style={profileStyles.avatarSection}>
+            <div style={profileStyles.avatarWrapper}>
+              <div style={profileStyles.avatarContainer}>
+                {avatarUrl ? (
+                  <img src={avatarUrl} alt="Avatar" style={profileStyles.avatar} />
+                ) : (
+                  <div style={profileStyles.avatarPlaceholder}>
+                    {fullName?.charAt(0).toUpperCase() || user?.email?.charAt(0).toUpperCase() || 'U'}
+                  </div>
+                )}
+                <label style={profileStyles.uploadBtn}>
+                  {uploading ? <Loader2 size={14} className="spin" /> : <Camera size={14} />}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/jpg"
+                    onChange={uploadAvatar}
+                    disabled={uploading}
+                    hidden
+                  />
+                </label>
+              </div>
             </div>
           </div>
 
-          <div style={styles.userInfo}>
-            <div style={styles.field}>
-              <label style={styles.label}>NOMBRE COMPLETO</label>
-              <div style={styles.nameRow}>
-                <input
-                  style={styles.input}
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Tu nombre"
-                />
-                <Button
-                  onClick={handleUpdateName}
-                  disabled={savingName || !fullName.trim()}
-                  style={styles.iconBtn}
-                >
-                  {savingName ? <Loader2 size={16} className="spin" /> : <Check size={16} />}
-                </Button>
+          {/* Información del usuario */}
+          <div style={profileStyles.infoSection}>
+            {/* Nombre */}
+            <div style={profileStyles.nameSection}>
+              {isEditingName ? (
+                <div style={profileStyles.editNameContainer}>
+                  <input
+                    type="text"
+                    value={tempName}
+                    onChange={(e) => setTempName(e.target.value)}
+                    placeholder="Tu nombre completo"
+                    autoFocus
+                    style={profileStyles.nameInput}
+                  />
+                  <button
+                    onClick={handleUpdateName}
+                    disabled={savingName}
+                    style={profileStyles.saveButton}
+                  >
+                    {savingName ? <Loader2 size={16} className="spin" /> : <Check size={16} />}
+                  </button>
+                  <button
+                    onClick={() => {
+                      setIsEditingName(false)
+                      setTempName(fullName)
+                    }}
+                    style={profileStyles.cancelButton}
+                  >
+                    ✕
+                  </button>
+                </div>
+              ) : (
+                <div style={profileStyles.nameDisplay}>
+                  <h2 style={profileStyles.name}>{fullName || 'Usuario'}</h2>
+                  <button
+                    onClick={() => setIsEditingName(true)}
+                    style={profileStyles.editButton}
+                  >
+                    <Edit2 size={14} />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Email */}
+            <div style={profileStyles.detailItem}>
+              <div style={profileStyles.detailIcon}>
+                <Mail size={14} />
+              </div>
+              <div>
+                <p style={profileStyles.detailLabel}>Correo electrónico</p>
+                <p style={profileStyles.detailValue}>{user?.email}</p>
               </div>
             </div>
 
-            <div style={styles.field}>
-              <label style={styles.label}>CORREO ELECTRÓNICO</label>
-              <p style={styles.email}>{user?.email}</p>
+            {/* Miembro desde */}
+            <div style={profileStyles.detailItem}>
+              <div style={profileStyles.detailIcon}>
+                <Calendar size={14} />
+              </div>
+              <div>
+                <p style={profileStyles.detailLabel}>Miembro desde</p>
+                <p style={profileStyles.detailValue}>{memberSince || 'Reciente'}</p>
+              </div>
             </div>
-
-            <Button variant="ghost" onClick={handleLogout} style={styles.logoutBtn}>
-              <LogOut size={15} /> Cerrar sesión
-            </Button>
           </div>
         </div>
-      </Section>
+      </div>
 
+      {/* Preferencias Regionales */}
       <Section icon={CreditCard} title="Preferencias Regionales">
         <label style={styles.label}>MONEDA PRINCIPAL</label>
         <select
@@ -319,6 +389,7 @@ export default function Settings() {
         </select>
       </Section>
 
+      {/* Categorías */}
       <Section icon={Tags} title="Mis Categorías">
         <p style={styles.desc}>Añade o elimina etiquetas para organizar tus suscripciones</p>
 
@@ -345,6 +416,7 @@ export default function Settings() {
         </div>
       </Section>
 
+      {/* Datos y Sincronización */}
       <Section icon={Database} title="Datos y Sincronización">
         <p style={styles.desc}>Descarga la última versión de tus datos guardados en la nube</p>
         <Button onClick={handleSync} disabled={loading} style={styles.syncBtn}>
@@ -352,6 +424,15 @@ export default function Settings() {
         </Button>
       </Section>
 
+      {/* Seguridad y Cierre de Sesión */}
+      <Section icon={Shield} title="Seguridad">
+        <p style={styles.desc}>Cierra tu sesión actual de forma segura</p>
+        <Button onClick={handleLogout} style={styles.logoutBtn}>
+          <LogOut size={16} /> Cerrar sesión
+        </Button>
+      </Section>
+
+      {/* Zona de peligro */}
       <Section icon={AlertTriangle} title="Zona de peligro" danger>
         <p style={styles.desc}>Elimina tu cuenta permanentemente. Esta acción no se puede deshacer.</p>
         <Button variant="danger" onClick={deleteAccount} disabled={loading} style={styles.dangerBtn}>
@@ -396,110 +477,38 @@ function Section({ icon: Icon, title, children, danger }) {
   )
 }
 
+// Estilos principales
 const styles = {
   container: {
     padding: '1rem',
     maxWidth: '100%',
-    width: '100%'
+    width: '100%',
   },
   header: {
     marginBottom: '1.5rem',
-    textAlign: 'left'
+    textAlign: 'left',
   },
   title: {
     fontSize: '1.75rem',
     fontWeight: 800,
     color: 'var(--color-text)',
     margin: '0 0 0.25rem 0',
-    textAlign: 'left'
+    textAlign: 'left',
   },
   subtitle: {
     fontSize: '0.875rem',
     color: 'var(--color-text-muted)',
     margin: 0,
-    textAlign: 'left'
-  },
-  profileContent: {
-    display: 'flex',
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: '1rem',
-    flexWrap: 'wrap'
-  },
-  avatarSection: {
-    flexShrink: 0
-  },
-  avatarContainer: {
-    position: 'relative',
-    width: '70px',
-    height: '70px'
-  },
-  avatar: {
-    width: '100%',
-    height: '100%',
-    borderRadius: '0.875rem',
-    objectFit: 'cover',
-    border: '2px solid var(--color-primary)'
-  },
-  avatarPlaceholder: {
-    width: '100%',
-    height: '100%',
-    borderRadius: '0.875rem',
-    background: 'linear-gradient(135deg, var(--color-primary), color-mix(in oklch, var(--color-primary) 50%, black))',
-    color: 'white',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    fontSize: '1.75rem',
-    fontWeight: 700
-  },
-  uploadBtn: {
-    position: 'absolute',
-    bottom: '-4px',
-    right: '-4px',
-    width: '26px',
-    height: '26px',
-    borderRadius: '50%',
-    background: 'var(--color-surface)',
-    border: '1px solid var(--color-border)',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    cursor: 'pointer',
-    boxShadow: '0 2px 6px rgba(0,0,0,0.1)',
-    transition: 'all 0.2s ease'
-  },
-  userInfo: {
-    flex: 1,
-    minWidth: '200px'
-  },
-  field: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '0.4rem',
-    marginBottom: '1rem'
+    textAlign: 'left',
   },
   label: {
     fontSize: '0.65rem',
     fontWeight: 700,
     color: 'var(--color-text-muted)',
     letterSpacing: '0.5px',
-    textAlign: 'left'
-  },
-  nameRow: {
-    display: 'flex',
-    gap: '0.5rem',
-    alignItems: 'center'
-  },
-  input: {
-    padding: '0.65rem 0.875rem',
-    background: 'var(--color-bg)',
-    border: '1px solid var(--color-border)',
-    borderRadius: '0.75rem',
-    color: 'var(--color-text)',
-    fontSize: '0.9rem',
-    width: '100%',
-    textAlign: 'left'
+    textAlign: 'left',
+    display: 'block',
+    marginBottom: '0.5rem',
   },
   select: {
     padding: '0.65rem 0.875rem',
@@ -509,42 +518,31 @@ const styles = {
     color: 'var(--color-text)',
     fontSize: '0.9rem',
     width: '100%',
-    textAlign: 'left'
+    textAlign: 'left',
   },
-  email: {
-    fontSize: '0.9rem',
-    color: 'var(--color-text)',
-    margin: 0,
+  input: {
     padding: '0.65rem 0.875rem',
     background: 'var(--color-bg)',
+    border: '1px solid var(--color-border)',
     borderRadius: '0.75rem',
-    wordBreak: 'break-all',
-    textAlign: 'left'
-  },
-  logoutBtn: {
-    color: '#ef4444',
-    background: 'rgba(239, 68, 68, 0.08)',
-    fontSize: '0.8rem',
-    padding: '0.5rem 0.85rem',
-    width: 'fit-content',
-    marginTop: '0.25rem'
-  },
-  iconBtn: {
-    padding: '0 0.85rem'
+    color: 'var(--color-text)',
+    fontSize: '0.9rem',
+    width: '100%',
+    textAlign: 'left',
   },
   desc: {
     fontSize: '0.8rem',
     color: 'var(--color-text-muted)',
     marginBottom: '1rem',
     lineHeight: 1.5,
-    textAlign: 'left'
+    textAlign: 'left',
   },
   tags: {
     display: 'flex',
     flexWrap: 'wrap',
     gap: '0.5rem',
     marginBottom: '1rem',
-    justifyContent: 'flex-start'
+    justifyContent: 'flex-start',
   },
   tag: {
     display: 'inline-flex',
@@ -555,7 +553,7 @@ const styles = {
     borderRadius: '0.5rem',
     padding: '0.3rem 0.4rem 0.3rem 0.7rem',
     fontSize: '0.8rem',
-    fontWeight: 500
+    fontWeight: 500,
   },
   tagDelete: {
     background: 'none',
@@ -564,21 +562,228 @@ const styles = {
     cursor: 'pointer',
     padding: '2px',
     fontSize: '0.7rem',
-    borderRadius: '4px'
+    borderRadius: '4px',
   },
   addCatRow: {
     display: 'flex',
     gap: '0.5rem',
-    alignItems: 'center'
+    alignItems: 'center',
+  },
+  iconBtn: {
+    padding: '0 0.85rem',
+    width: '42px',
+    height: '42px',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   syncBtn: {
     width: '100%',
-    padding: '0.7rem'
+    padding: '0.7rem',
+  },
+  logoutBtn: {
+    width: '100%',
+    padding: '0.7rem',
+    background: '#ef4444',
+    color: 'white',
+    border: 'none',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: '0.5rem',
+    fontSize: '0.875rem',
+    fontWeight: 500,
+    cursor: 'pointer',
+    transition: 'all 0.2s',
+    borderRadius: '0.75rem',
   },
   dangerBtn: {
     width: '100%',
-    padding: '0.7rem'
-  }
+    padding: '0.7rem',
+  },
+}
+
+// Estilos específicos para la tarjeta de perfil
+const profileStyles = {
+  card: {
+    position: 'relative',
+    background: 'var(--color-surface)',
+    border: '1px solid var(--color-divider)',
+    borderRadius: '1.25rem',
+    marginBottom: '1.5rem',
+    overflow: 'hidden',
+  },
+  backgroundDecoration: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: '100px',
+    background: 'linear-gradient(135deg, color-mix(in oklch, var(--color-primary) 15%, transparent) 0%, color-mix(in oklch, var(--color-primary) 5%, transparent) 100%)',
+  },
+  content: {
+    position: 'relative',
+    padding: '1.5rem',
+    display: 'flex',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: '2rem',
+    flexWrap: 'wrap',
+  },
+  avatarSection: {
+    flexShrink: 0,
+  },
+  avatarWrapper: {
+    position: 'relative',
+  },
+  avatarContainer: {
+    position: 'relative',
+    width: '100px',
+    height: '100px',
+  },
+  avatar: {
+    width: '100%',
+    height: '100%',
+    borderRadius: '1rem',
+    objectFit: 'cover',
+    border: '3px solid var(--color-primary)',
+    boxShadow: '0 8px 20px rgba(0,0,0,0.15)',
+  },
+  avatarPlaceholder: {
+    width: '100%',
+    height: '100%',
+    borderRadius: '1rem',
+    background: 'linear-gradient(135deg, var(--color-primary) 0%, color-mix(in oklch, var(--color-primary) 50%, black) 100%)',
+    color: 'white',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    fontSize: '2.5rem',
+    fontWeight: 700,
+    border: '3px solid var(--color-primary)',
+    boxShadow: '0 8px 20px rgba(0,0,0,0.15)',
+  },
+  uploadBtn: {
+    position: 'absolute',
+    bottom: '-5px',
+    right: '-5px',
+    width: '32px',
+    height: '32px',
+    borderRadius: '50%',
+    background: 'var(--color-surface)',
+    border: '1px solid var(--color-border)',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    cursor: 'pointer',
+    boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
+    transition: 'all 0.2s ease',
+  },
+  infoSection: {
+    flex: 1,
+    minWidth: '200px',
+  },
+  nameSection: {
+    marginBottom: '1rem',
+  },
+  nameDisplay: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '0.5rem',
+    flexWrap: 'wrap',
+  },
+  name: {
+    fontSize: '1.5rem',
+    fontWeight: 700,
+    color: 'var(--color-text)',
+    margin: 0,
+  },
+  editButton: {
+    background: 'var(--color-surface-2)',
+    border: '1px solid var(--color-border)',
+    borderRadius: '0.5rem',
+    width: '32px',
+    height: '32px',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    cursor: 'pointer',
+    color: 'var(--color-text-muted)',
+    transition: 'all 0.2s',
+  },
+  editNameContainer: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '0.5rem',
+    flexWrap: 'wrap',
+  },
+  nameInput: {
+    padding: '0.65rem 0.875rem',
+    background: 'var(--color-bg)',
+    border: '2px solid var(--color-primary)',
+    borderRadius: '0.75rem',
+    color: 'var(--color-text)',
+    fontSize: '1rem',
+    fontWeight: 600,
+    width: '250px',
+    outline: 'none',
+  },
+  saveButton: {
+    background: '#10b981',
+    border: 'none',
+    borderRadius: '0.5rem',
+    width: '36px',
+    height: '36px',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    cursor: 'pointer',
+    color: 'white',
+    transition: 'all 0.2s',
+  },
+  cancelButton: {
+    background: '#ef4444',
+    border: 'none',
+    borderRadius: '0.5rem',
+    width: '36px',
+    height: '36px',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    cursor: 'pointer',
+    color: 'white',
+    transition: 'all 0.2s',
+  },
+  detailItem: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '0.75rem',
+    marginBottom: '0.75rem',
+  },
+  detailIcon: {
+    width: '32px',
+    height: '32px',
+    borderRadius: '0.5rem',
+    background: 'color-mix(in oklch, var(--color-primary) 10%, transparent)',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  detailLabel: {
+    fontSize: '0.65rem',
+    fontWeight: 600,
+    color: 'var(--color-text-muted)',
+    textTransform: 'uppercase',
+    letterSpacing: '0.5px',
+    margin: 0,
+  },
+  detailValue: {
+    fontSize: '0.875rem',
+    fontWeight: 500,
+    color: 'var(--color-text)',
+    margin: '0.15rem 0 0 0',
+  },
 }
 
 const sectionStyles = {
@@ -589,14 +794,14 @@ const sectionStyles = {
     padding: '1.25rem',
     marginBottom: '1rem',
     width: '100%',
-    textAlign: 'left'
+    textAlign: 'left',
   }),
   header: {
     display: 'flex',
     alignItems: 'center',
     gap: '0.7rem',
     marginBottom: '1.25rem',
-    justifyContent: 'flex-start'
+    justifyContent: 'flex-start',
   },
   icon: (danger) => ({
     width: '32px',
@@ -606,13 +811,13 @@ const sectionStyles = {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    flexShrink: 0
+    flexShrink: 0,
   }),
   title: (danger) => ({
     fontSize: '1rem',
     fontWeight: 700,
     color: danger ? '#ef4444' : 'var(--color-text)',
     margin: 0,
-    textAlign: 'left'
-  })
+    textAlign: 'left',
+  }),
 }

@@ -23,3 +23,35 @@ button { font-family: inherit; }
 :focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; border-radius: 4px; }
 ::-webkit-scrollbar { width: 6px; } ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--color-border); border-radius: 99px; }
+
+/* ✅ AGREGAR ESTO PARA MÓVIL - Evita desbordamientos */
+* {
+  max-width: 100%;
+}
+
+html, body, #root {
+  overflow-x: hidden;
+  width: 100%;
+}
+
+/* ✅ Mejorar experiencia táctil en móvil */
+@media (max-width: 768px) {
+  button, 
+  [role="button"],
+  .clickable {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  
+  /* Scroll más sutil en móvil */
+  ::-webkit-scrollbar {
+    width: 3px;
+  }
+}
+
+/* ✅ Prevenir zoom en inputs en iOS (mejora experiencia) */
+@media (max-width: 768px) {
+  input, select, textarea {
+    font-size: 16px;
+  }
+}

@@ -1,9 +1,12 @@
 import { create } from 'zustand'
+import { supabase } from '../services/supabase' // Ajusta la ruta
 import {
   getSubscriptions,
   createSubscription,
   updateSubscription as updateSubscriptionService,
   deleteSubscription as deleteSubscriptionService,
+  confirmPayment as confirmPaymentService,
+  getPaymentHistory as getPaymentHistoryService
 } from '../services/subscriptions'
 
 const DEFAULT_CATEGORIES = [
@@ -18,14 +21,38 @@ const DEFAULT_CATEGORIES = [
 ]
 
 export const useStore = create((set, get) => ({
+  // --- ESTADO ---
   subscriptions: [],
+  payments: [],
   categories: DEFAULT_CATEGORIES,
   currency: 'MXN',
+  userId: null,
   loadingSubscriptions: false,
+  loadingPayments: false,
 
+  // --- ACCIONES DE AUTENTICACIÓN ---
+  setUserId: (userId) => set({ userId }),
+  
+  // ✅ NUEVA: Obtener userId automáticamente de Supabase
+  getCurrentUserId: async () => {
+    const { data: { user } } = await supabase.auth.getUser()
+    if (user) {
+      set({ userId: user.id })
+      return user.id
+    }
+    return null
+  },
+
+  // --- CARGA INICIAL ---
   loadSubscriptions: async () => {
     set({ loadingSubscriptions: true })
     try {
+      // ✅ Auto-obtener userId si no existe
+      let userId = get().userId
+      if (!userId) {
+        userId = await get().getCurrentUserId()
+      }
+      
       const data = await getSubscriptions()
       set({
         subscriptions: data,
@@ -39,6 +66,7 @@ export const useStore = create((set, get) => ({
     }
   },
 
+  // --- ACCIONES DE SUSCRIPCIONES ---
   addSubscription: async (subscription, userId) => {
     const created = await createSubscription(subscription, userId)
     set((state) => ({
@@ -64,6 +92,54 @@ export const useStore = create((set, get) => ({
     }))
   },
 
+  // --- 🚀 ACCIONES DEL TIMELINE (PAGOS) ---
+  
+  confirmPayment: async (subscription, userId) => {
+    // ✅ Si no se pasa userId, intentar obtenerlo automáticamente
+    let currentUserId = userId || get().userId
+    if (!currentUserId) {
+      currentUserId = await get().getCurrentUserId()
+    }
+    
+    if (!currentUserId) {
+      throw new Error('Usuario no autenticado. No se puede confirmar el pago.')
+    }
+    
+    try {
+      const updatedSubscription = await confirmPaymentService(subscription, currentUserId)
+      
+      set((state) => ({
+        subscriptions: state.subscriptions.map((s) =>
+          s.id === updatedSubscription.id ? updatedSubscription : s
+        )
+      }))
+
+      await get().fetchPaymentHistory()
+      
+      return updatedSubscription
+    } catch (error) {
+      console.error('Error al confirmar pago:', error)
+      throw error
+    }
+  },
+
+  fetchPaymentHistory: async () => {
+    set({ loadingPayments: true })
+    try {
+      const data = await getPaymentHistoryService()
+      set({ 
+        payments: data, 
+        loadingPayments: false 
+      })
+      return data
+    } catch (error) {
+      console.error('Error cargando historial de pagos:', error)
+      set({ loadingPayments: false })
+      throw error
+    }
+  },
+
+  // --- GESTIÓN DE CATEGORÍAS Y PREFERENCIAS ---
   addCategory: (cat) =>
     set((state) => ({
       categories: state.categories.includes(cat)
@@ -78,12 +154,14 @@ export const useStore = create((set, get) => ({
 
   setCurrency: (currency) => set({ currency }),
 
+  // --- LIMPIEZA ---
   clearSubscriptions: () => set({ subscriptions: [] }),
 
-  // NUEVA FUNCIÓN AÑADIDA AQUÍ
   clearAll: () => set({ 
     subscriptions: [],
+    payments: [],
     categories: DEFAULT_CATEGORIES,
-    currency: 'MXN'
+    currency: 'MXN',
+    userId: null
   }),
 }))

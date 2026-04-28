@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, NavLink, useLocation } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard,
   CreditCard,
@@ -8,9 +8,9 @@ import {
   Plus,
   Moon,
   Sun,
-  LogOut,
   Menu,
   X,
+  Clock,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { ToastProvider, useToast } from './components/ui/Toast'
@@ -20,11 +20,13 @@ import Modal from './components/ui/Modal'
 import { supabase } from './services/supabase'
 import Auth from './components/Auth'
 
+// Páginas
 import Dashboard from './pages/Dashboard'
 import Subscriptions from './pages/Subscriptions'
 import CalendarPage from './pages/Calendar'
 import Analytics from './pages/Analytics'
 import SettingsPage from './pages/Settings'
+import Timeline from './pages/Timeline'
 
 import logoImg from './assets/logo.png'
 
@@ -33,6 +35,7 @@ const SIDEBAR_WIDTH = 220
 const NAV = [
   { to: '/', label: 'Inicio', Icon: LayoutDashboard },
   { to: '/suscripciones', label: 'Suscripciones', Icon: CreditCard },
+  { to: '/historial', label: 'Historial', Icon: Clock },
   { to: '/calendario', label: 'Calendario', Icon: Calendar },
   { to: '/analisis', label: 'Análisis', Icon: BarChart2 },
   { to: '/ajustes', label: 'Ajustes', Icon: Settings },
@@ -41,22 +44,27 @@ const NAV = [
 const TITLES = {
   '/': 'Inicio',
   '/suscripciones': 'Suscripciones',
+  '/historial': 'Historial de Pagos',
   '/calendario': 'Calendario',
   '/analisis': 'Análisis',
   '/ajustes': 'Ajustes',
 }
 
 function SidebarContent({ session, onNavigate }) {
-  // Extraemos la información del usuario
+  const navigate = useNavigate()
   const user = session?.user
   const metadata = user?.user_metadata || {}
   const avatarUrl = metadata.avatar_url
   const fullName = metadata.full_name
   const email = user?.email || ''
   
-  // Lógica para mostrar nombre o parte del correo si no hay nombre
   const displayName = fullName || email.split('@')[0] || 'Usuario'
   const displayInitial = displayName.charAt(0).toUpperCase()
+
+  const goToSettings = () => {
+    navigate('/ajustes')
+    if (onNavigate) onNavigate()
+  }
 
   return (
     <>
@@ -107,10 +115,12 @@ function SidebarContent({ session, onNavigate }) {
         ))}
       </div>
 
-      {/* Mini Perfil del Usuario en el Sidebar */}
+      {/* Perfil clickable - lleva a Ajustes */}
       <div style={{ padding: '0.75rem', borderTop: '1px solid var(--color-divider)' }}>
-        <div
+        <button
+          onClick={goToSettings}
           style={{
+            width: '100%',
             padding: '0.5rem',
             borderRadius: '0.75rem',
             background: 'var(--color-surface)',
@@ -118,9 +128,18 @@ function SidebarContent({ session, onNavigate }) {
             display: 'flex',
             alignItems: 'center',
             gap: '0.65rem',
+            cursor: 'pointer',
+            transition: 'all 0.2s ease',
+          }}
+          onMouseEnter={(e) => {
+            e.currentTarget.style.background = 'color-mix(in oklch, var(--color-primary) 10%, var(--color-surface))'
+            e.currentTarget.style.borderColor = 'var(--color-primary)'
+          }}
+          onMouseLeave={(e) => {
+            e.currentTarget.style.background = 'var(--color-surface)'
+            e.currentTarget.style.borderColor = 'var(--color-divider)'
           }}
         >
-          {/* Avatar Pequeño */}
           <div
             style={{
               width: 36,
@@ -147,8 +166,7 @@ function SidebarContent({ session, onNavigate }) {
             )}
           </div>
           
-          {/* Nombre y Correo */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0, overflow: 'hidden' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0, overflow: 'hidden', textAlign: 'left' }}>
             <span 
               style={{ 
                 fontSize: '0.8rem', 
@@ -173,7 +191,7 @@ function SidebarContent({ session, onNavigate }) {
               {email}
             </span>
           </div>
-        </div>
+        </button>
       </div>
     </>
   )
@@ -264,13 +282,18 @@ function AppInner({ session }) {
   const toast = useToast()
 
   const store = useStore()
-  const categories = store.categories || []
-  const addSubscription = store.addSubscription
-  const loadSubscriptions = store.loadSubscriptions
+  const { categories, addSubscription, loadSubscriptions, setUserId } = store
+
+  // Guardar userId en el store cuando hay session
+  useEffect(() => {
+    if (session?.user?.id) {
+      console.log('🔵 Usuario autenticado, guardando userId:', session.user.id)
+      setUserId(session.user.id)
+    }
+  }, [session?.user?.id, setUserId])
 
   useEffect(() => {
     if (!session?.user?.id) return
-
     loadSubscriptions?.().catch((error) => {
       console.error(error)
       toast('❌ Error cargando tus suscripciones')
@@ -283,7 +306,6 @@ function AppInner({ session }) {
       setIsMobile(mobile)
       if (!mobile) setMobileMenuOpen(false)
     }
-
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [])
@@ -300,24 +322,13 @@ function AppInner({ session }) {
 
   const handleSaveSubscription = async (data) => {
     try {
-      if (typeof addSubscription === 'function') {
-        await addSubscription(data, session.user.id)
-      }
+      await addSubscription(data, session.user.id)
       setAddOpen(false)
       toast('✅ Suscripción añadida')
     } catch (error) {
       console.error(error)
       toast('❌ No se pudo guardar la suscripción')
     }
-  }
-
-  const handleLogout = async () => {
-    const { error } = await supabase.auth.signOut()
-    if (error) {
-      toast(`❌ ${error.message}`)
-      return
-    }
-    toast('👋 Sesión cerrada')
   }
 
   return (
@@ -377,9 +388,6 @@ function AppInner({ session }) {
             >
               {TITLES[location.pathname] || 'SubTrack'}
             </span>
-
-            {/* Ahora omitiremos el correo pequeño en la cabecera porque ya lo tienes
-                visible siempre en el nuevo mini-perfil del menú lateral */}
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.625rem', flexShrink: 0 }}>
@@ -403,43 +411,12 @@ function AppInner({ session }) {
                 fontSize: '0.875rem',
                 cursor: 'pointer',
                 transition: 'background 0.2s ease',
-                whiteSpace: 'nowrap',
                 minWidth: isMobile ? 38 : 'auto',
                 height: isMobile ? 38 : 'auto',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.background = 'var(--color-primary-hover)'
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.background = 'var(--color-primary)'
               }}
             >
               <Plus size={15} />
               {!isMobile && <span>Nueva</span>}
-            </button>
-
-            <button
-              onClick={handleLogout}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: isMobile ? 0 : '0.35rem',
-                padding: isMobile ? '0.5rem' : '0.4375rem 0.75rem',
-                borderRadius: '0.5rem',
-                background: 'transparent',
-                color: 'var(--color-text-muted)',
-                border: '1px solid var(--color-border)',
-                fontWeight: 600,
-                fontSize: '0.8125rem',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-                minWidth: isMobile ? 38 : 'auto',
-                height: isMobile ? 38 : 'auto',
-              }}
-            >
-              <LogOut size={15} />
-              {!isMobile && <span>Salir</span>}
             </button>
           </div>
         </header>
@@ -448,6 +425,7 @@ function AppInner({ session }) {
           <Routes>
             <Route path="/" element={<Dashboard />} />
             <Route path="/suscripciones" element={<Subscriptions />} />
+            <Route path="/historial" element={<Timeline />} />
             <Route path="/calendario" element={<CalendarPage />} />
             <Route path="/analisis" element={<Analytics />} />
             <Route path="/ajustes" element={<SettingsPage />} />
@@ -472,7 +450,6 @@ export default function App() {
 
   useEffect(() => {
     let mounted = true
-
     supabase.auth.getSession().then(({ data, error }) => {
       if (!mounted) return
       if (error) console.error(error)
@@ -480,9 +457,7 @@ export default function App() {
       setAuthLoading(false)
     })
 
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession)
       setAuthLoading(false)
     })
@@ -495,23 +470,13 @@ export default function App() {
 
   if (authLoading) {
     return (
-      <div
-        style={{
-          minHeight: '100dvh',
-          display: 'grid',
-          placeItems: 'center',
-          background: 'var(--color-bg)',
-          color: 'var(--color-text)',
-        }}
-      >
+      <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: 'var(--color-bg)', color: 'var(--color-text)' }}>
         Cargando...
       </div>
     )
   }
 
-  if (!session) {
-    return <Auth />
-  }
+  if (!session) return <Auth />
 
   return (
     <BrowserRouter>

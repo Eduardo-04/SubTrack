@@ -1,6 +1,7 @@
+import { useState, useEffect } from 'react'
 import { useStore } from '../store/useStore'
 import { CYCLE_TO_MONTHLY, formatCurrency, formatDate, daysUntil, COLORS } from '../lib/utils'
-import { CreditCard, Clock3, TrendingUp } from 'lucide-react'
+import { CreditCard, Clock3, TrendingUp, CheckCircle, Loader2, Sparkles, CheckCheck } from 'lucide-react'
 
 function KPI({ label, value, sub, icon: Icon, tone = 'default' }) {
   const toneStyles = {
@@ -112,8 +113,90 @@ function KPI({ label, value, sub, icon: Icon, tone = 'default' }) {
   )
 }
 
+// Componente de notificación toast
+function Toast({ message, type = 'success', onClose }) {
+  useEffect(() => {
+    const timer = setTimeout(onClose, 3000)
+    return () => clearTimeout(timer)
+  }, [onClose])
+
+  return (
+    <div
+      style={{
+        position: 'fixed',
+        bottom: '2rem',
+        right: '2rem',
+        zIndex: 1000,
+        animation: 'slideIn 0.3s ease-out',
+      }}
+    >
+      <div
+        style={{
+          background: type === 'success' ? '#10b981' : '#ef4444',
+          color: 'white',
+          padding: '0.75rem 1.25rem',
+          borderRadius: '0.75rem',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '0.75rem',
+          boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.2)',
+          fontSize: '0.875rem',
+          fontWeight: 500,
+        }}
+      >
+        {type === 'success' ? <CheckCircle size={18} /> : <Sparkles size={18} />}
+        <span>{message}</span>
+      </div>
+      <style>{`
+        @keyframes slideIn {
+          from {
+            transform: translateX(100%);
+            opacity: 0;
+          }
+          to {
+            transform: translateX(0);
+            opacity: 1;
+          }
+        }
+      `}</style>
+    </div>
+  )
+}
+
 export default function Dashboard() {
-  const { subscriptions = [], currency } = useStore()
+  const { 
+    subscriptions = [], 
+    currency, 
+    confirmPayment, 
+    loadingSubscriptions,
+    userId,
+    payments = [],
+    fetchPaymentHistory
+  } = useStore()
+  
+  const [confirmingId, setConfirmingId] = useState(null)
+  const [successId, setSuccessId] = useState(null)
+  const [toast, setToast] = useState(null)
+
+  // Cargar historial de pagos al montar
+  useEffect(() => {
+    if (userId) {
+      fetchPaymentHistory()
+    }
+  }, [userId, fetchPaymentHistory])
+
+  // Función para verificar si una suscripción ya fue pagada este mes
+  const isAlreadyPaidThisMonth = (subscriptionId, currentDate) => {
+    const currentMonth = currentDate.getMonth()
+    const currentYear = currentDate.getFullYear()
+    
+    return payments.some(payment => {
+      if (payment.subscriptionId !== subscriptionId) return false
+      const paymentDate = new Date(payment.paidAt)
+      return paymentDate.getMonth() === currentMonth && 
+             paymentDate.getFullYear() === currentYear
+    })
+  }
 
   const active = subscriptions.filter((s) => s.status === 'active' && s.billingDate)
 
@@ -138,14 +221,54 @@ export default function Dashboard() {
     0
   )
 
+  const handleConfirmPayment = async (subscription) => {
+    if (!userId) {
+      setToast({ message: 'Error: Usuario no autenticado', type: 'error' })
+      return
+    }
+    
+    const today = new Date()
+    if (isAlreadyPaidThisMonth(subscription.id, today)) {
+      setToast({ message: `⚠️ ${subscription.name} ya fue pagado este mes`, type: 'error' })
+      return
+    }
+    
+    setConfirmingId(subscription.id)
+    try {
+      await confirmPayment(subscription, userId)
+      
+      setSuccessId(subscription.id)
+      setToast({ message: `✅ Pago de ${subscription.name} confirmado`, type: 'success' })
+      
+      setTimeout(() => {
+        setSuccessId(null)
+      }, 1500)
+    } catch (error) {
+      console.error('❌ Error:', error)
+      setToast({ message: `Error: ${error.message}`, type: 'error' })
+    } finally {
+      setConfirmingId(null)
+    }
+  }
+
   return (
-    <div style={{ padding: '1.5rem' }} className="dashboard-page">
+    <div style={{ padding: '1.5rem', width: '100%', maxWidth: '100%', overflowX: 'hidden' }} className="dashboard-page">
+      {toast && (
+        <Toast
+          message={toast.message}
+          type={toast.type}
+          onClose={() => setToast(null)}
+        />
+      )}
+
+      {/* 3 BARBITAS HORIZONTALES - como te gusta */}
       <div
         style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
           gap: '1rem',
           marginBottom: '1.25rem',
+          width: '100%',
         }}
       >
         <KPI
@@ -176,8 +299,9 @@ export default function Dashboard() {
         />
       </div>
 
+      {/* Grid principal - 2 columnas en desktop, 1 en móvil */}
       <div className="dashboard-grid">
-        <section style={{ ...panelStyle, display: 'flex', flexDirection: 'column' }}>
+        <section style={{ ...panelStyle, display: 'flex', flexDirection: 'column', width: '100%', minWidth: 0 }}>
           <div style={sectionHead}>
             <h2 style={sectionTitle}>Hoy y mañana</h2>
             <span style={sectionMeta}>{todayOrTomorrow.length} pendientes</span>
@@ -185,9 +309,7 @@ export default function Dashboard() {
 
           {!todayOrTomorrow.length ? (
             <div style={emptyTodayState}>
-              {/* Aquí se reemplaza el texto por la imagen del logo desde public */}
               <img src="/logo1.png" alt="App Logo" style={emptyWatermark} />
-
               <div
                 style={{
                   position: 'relative',
@@ -199,7 +321,6 @@ export default function Dashboard() {
                 <div style={emptyIconWrap}>
                   <CreditCard size={18} color="var(--color-text-muted)" />
                 </div>
-
                 <p style={emptyTitle}>Todo tranquilo por ahora</p>
                 <p style={emptyDesc}>
                   No hay cobros programados para hoy ni mañana.
@@ -207,46 +328,129 @@ export default function Dashboard() {
               </div>
             </div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.625rem' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.625rem', width: '100%' }}>
               {todayOrTomorrow.map((s) => {
                 const iso = toISODate(s.nextBillingDate)
                 const d = daysUntil(iso)
+                const isConfirming = confirmingId === s.id
+                const isSuccess = successId === s.id
+                const today = new Date()
+                const alreadyPaid = isAlreadyPaidThisMonth(s.id, today)
+                const isDisabled = isConfirming || loadingSubscriptions || alreadyPaid
 
                 return (
-                  <div key={s.id} style={itemStyle}>
+                  <div 
+                    key={s.id} 
+                    style={{
+                      ...itemStyle,
+                      animation: isSuccess ? 'successPulse 0.5s ease-out' : 'none',
+                      background: isSuccess 
+                        ? 'color-mix(in oklch, #10b981 15%, var(--color-surface-2))' 
+                        : alreadyPaid 
+                          ? 'color-mix(in oklch, #6b7280 10%, var(--color-surface-2))'
+                          : 'var(--color-surface-2)',
+                      transition: 'all 0.3s ease',
+                      opacity: alreadyPaid ? 0.7 : 1,
+                      width: '100%',
+                    }}
+                  >
                     <div
                       style={{
                         display: 'flex',
                         alignItems: 'center',
+                        justifyContent: 'space-between',
                         gap: '0.75rem',
                         minWidth: 0,
+                        width: '100%',
+                        flexWrap: 'wrap',
                       }}
                     >
-                      <span
+                      <div
                         style={{
-                          width: 10,
-                          height: 10,
-                          borderRadius: 999,
-                          background: s.color || COLORS[0],
-                          flexShrink: 0,
-                        }}
-                      />
-                      <div style={{ minWidth: 0 }}>
-                        <p style={itemTitle}>{s.name}</p>
-                        <p style={itemSub}>{formatDate(iso)}</p>
-                      </div>
-                    </div>
-
-                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                      <p style={itemAmount}>{formatCurrency(s.price, currency)}</p>
-                      <p
-                        style={{
-                          ...itemSub,
-                          color: d === 0 ? 'var(--color-error)' : 'var(--color-text-muted)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.75rem',
+                          minWidth: 0,
+                          flex: 1,
                         }}
                       >
-                        {d === 0 ? 'Hoy' : 'Mañana'}
-                      </p>
+                        <span
+                          style={{
+                            width: 10,
+                            height: 10,
+                            borderRadius: 999,
+                            background: s.color || COLORS[0],
+                            flexShrink: 0,
+                            transition: 'all 0.3s ease',
+                            opacity: alreadyPaid ? 0.5 : 1,
+                          }}
+                        />
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <p style={itemTitle}>
+                            {s.name}
+                            {alreadyPaid && (
+                              <span style={{ 
+                                marginLeft: '0.5rem', 
+                                fontSize: '0.7rem', 
+                                color: '#10b981',
+                                fontWeight: 500 
+                              }}>
+                                ✓ Pagado este mes
+                              </span>
+                            )}
+                          </p>
+                          <p style={itemSub}>{formatDate(iso)}</p>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexShrink: 0 }}>
+                        <div style={{ textAlign: 'right' }}>
+                          <p style={itemAmount}>{formatCurrency(s.price, currency)}</p>
+                          <p
+                            style={{
+                              ...itemSub,
+                              color: d === 0 ? 'var(--color-error)' : 'var(--color-text-muted)',
+                            }}
+                          >
+                            {d === 0 ? 'Hoy' : 'Mañana'}
+                          </p>
+                        </div>
+
+                        <button
+                          onClick={() => handleConfirmPayment(s)}
+                          disabled={isDisabled}
+                          style={{
+                            background: alreadyPaid 
+                              ? '#6b7280' 
+                              : isSuccess 
+                                ? '#10b981' 
+                                : 'var(--color-primary)',
+                            border: 'none',
+                            borderRadius: '0.5rem',
+                            padding: '0.5rem',
+                            cursor: isDisabled ? 'not-allowed' : 'pointer',
+                            opacity: isDisabled ? 0.5 : 1,
+                            transition: 'all 0.2s ease',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            minWidth: 36,
+                            minHeight: 36,
+                            transform: isSuccess ? 'scale(1.1)' : 'scale(1)',
+                          }}
+                          title={alreadyPaid ? 'Ya fue pagado este mes' : 'Confirmar pago'}
+                        >
+                          {isConfirming ? (
+                            <Loader2 size={16} style={{ animation: 'spin 1s linear infinite', color: 'white' }} />
+                          ) : alreadyPaid ? (
+                            <CheckCheck size={16} color="white" />
+                          ) : isSuccess ? (
+                            <Sparkles size={16} color="white" style={{ animation: 'sparkle 0.5s ease-out' }} />
+                          ) : (
+                            <CheckCircle size={16} color="white" />
+                          )}
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )
@@ -261,7 +465,7 @@ export default function Dashboard() {
             <span style={sectionMeta}>Resumen corto</span>
           </div>
 
-          <div style={{ display: 'grid', gap: '0.75rem' }}>
+          <div style={{ display: 'grid', gap: '0.75rem', width: '100%' }}>
             <div style={miniRow}>
               <span style={miniLabel}>Cobro más cercano</span>
               <strong style={miniValue}>{next ? formatDate(nextISO) : '—'}</strong>
@@ -285,18 +489,64 @@ export default function Dashboard() {
           display: grid;
           grid-template-columns: minmax(0, 1.4fr) minmax(280px, 0.8fr);
           gap: 1rem;
-          /* Se elimina 'align-items: start' para que ambos paneles estiren a la misma altura */
+          width: 100%;
         }
 
         @media (max-width: 1100px) {
           .dashboard-grid {
             grid-template-columns: 1fr;
+            gap: 1rem;
+          }
+        }
+
+        @media (max-width: 768px) {
+          .dashboard-page {
+            padding: 1rem !important;
           }
         }
 
         @media (max-width: 640px) {
           .dashboard-page {
-            padding: 1rem !important;
+            padding: 0.875rem !important;
+          }
+        }
+
+        @keyframes spin {
+          from {
+            transform: rotate(0deg);
+          }
+          to {
+            transform: rotate(360deg);
+          }
+        }
+
+        @keyframes successPulse {
+          0% {
+            transform: scale(1);
+            background: var(--color-surface-2);
+          }
+          50% {
+            transform: scale(1.02);
+            background: color-mix(in oklch, #10b981 20%, var(--color-surface-2));
+          }
+          100% {
+            transform: scale(1);
+            background: var(--color-surface-2);
+          }
+        }
+
+        @keyframes sparkle {
+          0% {
+            transform: scale(0) rotate(0deg);
+            opacity: 0;
+          }
+          50% {
+            transform: scale(1.2) rotate(180deg);
+            opacity: 1;
+          }
+          100% {
+            transform: scale(1) rotate(360deg);
+            opacity: 1;
           }
         }
       `}</style>
@@ -306,11 +556,11 @@ export default function Dashboard() {
 
 function getNextBillingDate(billingDate, cycle) {
   const today = new Date()
-  const base = new Date(today.getFullYear(), today.getMonth(), today.getDate())
+  today.setHours(0, 0, 0, 0)
   const start = new Date(billingDate + 'T00:00:00')
   let current = new Date(start)
 
-  while (current < base) {
+  while (current < today) {
     current = addCycle(current, cycle)
   }
 
@@ -362,6 +612,7 @@ const sectionHead = {
   justifyContent: 'space-between',
   gap: '0.75rem',
   marginBottom: '0.875rem',
+  flexWrap: 'wrap',
 }
 
 const sectionTitle = {
@@ -381,11 +632,7 @@ const itemStyle = {
   border: '1px solid color-mix(in oklch, var(--color-text) 6%, transparent)',
   borderRadius: '0.85rem',
   padding: '0.875rem 1rem',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  gap: '0.75rem',
-  minWidth: 0,
+  width: '100%',
 }
 
 const itemTitle = {
@@ -420,6 +667,7 @@ const miniRow = {
   padding: '0.8rem 0.9rem',
   background: 'var(--color-surface-2)',
   borderRadius: '0.85rem',
+  flexWrap: 'wrap',
 }
 
 const miniLabel = {
@@ -435,7 +683,7 @@ const miniValue = {
 
 const emptyTodayState = {
   position: 'relative',
-  flex: 1, // Permite que se expanda para rellenar la altura del panel
+  flex: 1,
   minHeight: 188,
   borderRadius: '0.9rem',
   border: '1px dashed color-mix(in oklch, var(--color-text) 10%, transparent)',
@@ -448,17 +696,16 @@ const emptyTodayState = {
   padding: '1.5rem',
 }
 
-// Actualizado para funcionar con un elemento <img>
 const emptyWatermark = {
   position: 'absolute',
   inset: 0,
   margin: 'auto',
-  width: '150px', // Ajusta este tamaño al que mejor se vea con tu logo
+  width: '150px',
   height: 'auto',
-  opacity: 0.05, // Mantiene el efecto sutil de marca de agua
+  opacity: 0.05,
   userSelect: 'none',
   pointerEvents: 'none',
-  filter: 'grayscale(100%)', // Opcional: quita el color del logo si prefieres que se vea gris
+  filter: 'grayscale(100%)',
 }
 
 const emptyIconWrap = {

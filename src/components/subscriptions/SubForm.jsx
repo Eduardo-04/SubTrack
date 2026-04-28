@@ -18,7 +18,12 @@ export default function SubForm({ initial, categories = [], onSave, onCancel }) 
   const [form, setForm] = useState({ ...EMPTY, billingDate: today, ...initial })
 
   useEffect(() => {
-    setForm({ ...EMPTY, billingDate: today, ...initial })
+    // ✅ IMPORTANTE: Cuando hay initial (edición), NO sobrescribas la billingDate con today
+    if (initial) {
+      setForm({ ...EMPTY, ...initial })
+    } else {
+      setForm({ ...EMPTY, billingDate: today, ...initial })
+    }
   }, [initial])
 
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
@@ -81,7 +86,7 @@ export default function SubForm({ initial, categories = [], onSave, onCancel }) 
           </select>
         </div>
         <div>
-          <label style={lbl}>Fecha de cobro</label>
+          <label style={lbl}>Fecha de cobro *</label>
           <input 
             style={inp} 
             type="date" 
