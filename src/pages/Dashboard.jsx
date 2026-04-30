@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useStore } from '../store/useStore'
 import { CYCLE_TO_MONTHLY, formatCurrency, formatDate, daysUntil, COLORS } from '../lib/utils'
-import { CreditCard, Clock3, TrendingUp, CheckCircle, Loader2, Sparkles, CheckCheck } from 'lucide-react'
+import { CreditCard, Clock3, TrendingUp, CheckCircle, Loader2, Sparkles, CheckCheck, AlertCircle } from 'lucide-react'
 
 function KPI({ label, value, sub, icon: Icon, tone = 'default' }) {
   const toneStyles = {
@@ -163,6 +163,66 @@ function Toast({ message, type = 'success', onClose }) {
   )
 }
 
+// ========== FUNCIONES DE FECHAS CORREGIDAS ==========
+
+// Obtiene la fecha base original (sin avanzar)
+function getBaseBillingDate(billingDate) {
+  return new Date(billingDate + 'T00:00:00')
+}
+
+// Obtiene la siguiente fecha de cobro (avanza hasta hoy o futuro)
+function getNextBillingDate(billingDate, cycle) {
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const start = new Date(billingDate + 'T00:00:00')
+  let current = new Date(start)
+
+  while (current < today) {
+    current = addCycle(current, cycle)
+  }
+
+  return current
+}
+
+function addCycle(date, cycle) {
+  const newDate = new Date(date)
+  const currentDay = newDate.getDate()
+
+  switch (cycle) {
+    case 'weekly':
+      newDate.setDate(newDate.getDate() + 7)
+      break
+    case 'monthly':
+      newDate.setMonth(newDate.getMonth() + 1)
+      if (newDate.getDate() !== currentDay) newDate.setDate(0)
+      break
+    case 'biannual':
+      newDate.setMonth(newDate.getMonth() + 6)
+      if (newDate.getDate() !== currentDay) newDate.setDate(0)
+      break
+    case 'annual':
+      newDate.setFullYear(newDate.getFullYear() + 1)
+      break
+    default:
+      break
+  }
+
+  return newDate
+}
+
+function toISODate(date) {
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 10)
+}
+
+// Calcula días desde una fecha base
+function daysFromDate(date) {
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  return Math.ceil((date - today) / (1000 * 60 * 60 * 24))
+}
+
 export default function Dashboard() {
   const { 
     subscriptions = [], 
@@ -200,20 +260,46 @@ export default function Dashboard() {
 
   const active = subscriptions.filter((s) => s.status === 'active' && s.billingDate)
 
+  // Calcular upcoming con dos fechas: original (para vencidos) y próxima (para futuros)
   const upcoming = active
-    .map((s) => ({
-      ...s,
-      nextBillingDate: getNextBillingDate(s.billingDate, s.cycle),
-    }))
+    .map((s) => {
+      const originalDate = getBaseBillingDate(s.billingDate)
+      const nextDate = getNextBillingDate(s.billingDate, s.cycle)
+      return {
+        ...s,
+        originalBillingDate: originalDate,
+        nextBillingDate: nextDate,
+      }
+    })
     .sort((a, b) => a.nextBillingDate - b.nextBillingDate)
 
   const next = upcoming[0] || null
   const nextISO = next ? toISODate(next.nextBillingDate) : null
   const nextDays = nextISO ? daysUntil(nextISO) : null
 
-  const todayOrTomorrow = upcoming.filter((s) => {
-    const d = daysUntil(toISODate(s.nextBillingDate))
-    return d !== null && d <= 1
+  // CLASIFICACIÓN DE COBROS usando la fecha ORIGINAL para vencidos
+  const todayDate = new Date()
+  todayDate.setHours(0, 0, 0, 0)
+
+  const vencidos = upcoming.filter((s) => {
+    const originalDate = s.originalBillingDate
+    const isOverdue = originalDate < todayDate && !isAlreadyPaidThisMonth(s.id, todayDate)
+    return isOverdue
+  })
+
+  const hoy = upcoming.filter((s) => {
+    const days = daysFromDate(s.nextBillingDate)
+    return days === 0 && !isAlreadyPaidThisMonth(s.id, todayDate) && s.originalBillingDate >= todayDate
+  })
+
+  const manana = upcoming.filter((s) => {
+    const days = daysFromDate(s.nextBillingDate)
+    return days === 1 && !isAlreadyPaidThisMonth(s.id, todayDate) && s.originalBillingDate >= todayDate
+  })
+
+  const proximos = upcoming.filter((s) => {
+    const days = daysFromDate(s.nextBillingDate)
+    return days > 1 && days <= 7 && !isAlreadyPaidThisMonth(s.id, todayDate) && s.originalBillingDate >= todayDate
   })
 
   const monthly = active.reduce(
@@ -251,6 +337,171 @@ export default function Dashboard() {
     }
   }
 
+  // Calcular días de atraso para mostrar
+  const getOverdueDays = (originalDate) => {
+    const diff = daysFromDate(originalDate)
+    return Math.abs(diff)
+  }
+
+  // Componente reutilizable para renderizar items
+  const renderPaymentItem = (s, type = 'normal') => {
+    const isConfirming = confirmingId === s.id
+    const isSuccess = successId === s.id
+    const today = new Date()
+    const alreadyPaid = isAlreadyPaidThisMonth(s.id, today)
+    const isDisabled = isConfirming || loadingSubscriptions || alreadyPaid
+    
+    // Determinar si es vencido por la fecha original
+    const isVencido = s.originalBillingDate < todayDate && !alreadyPaid
+    const daysOverdue = isVencido ? getOverdueDays(s.originalBillingDate) : 0
+    
+    // Para mostrar la fecha correcta
+    const displayDate = isVencido ? s.originalBillingDate : s.nextBillingDate
+    const isoDate = toISODate(displayDate)
+    const daysUntilDate = daysFromDate(displayDate)
+    
+    const bgColor = isVencido 
+      ? 'color-mix(in oklch, var(--color-error) 10%, var(--color-surface-2))'
+      : isSuccess 
+        ? 'color-mix(in oklch, #10b981 15%, var(--color-surface-2))' 
+        : alreadyPaid 
+          ? 'color-mix(in oklch, #6b7280 10%, var(--color-surface-2))'
+          : 'var(--color-surface-2)'
+    
+    const borderColor = isVencido
+      ? '1px solid color-mix(in oklch, var(--color-error) 30%, transparent)'
+      : '1px solid color-mix(in oklch, var(--color-text) 6%, transparent)'
+
+    return (
+      <div 
+        key={s.id} 
+        style={{
+          ...itemStyle,
+          background: bgColor,
+          border: borderColor,
+          animation: isSuccess ? 'successPulse 0.5s ease-out' : 'none',
+          transition: 'all 0.3s ease',
+          opacity: alreadyPaid ? 0.7 : 1,
+          width: '100%',
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '0.75rem',
+            minWidth: 0,
+            width: '100%',
+            flexWrap: 'wrap',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.75rem',
+              minWidth: 0,
+              flex: 1,
+            }}
+          >
+            <span
+              style={{
+                width: 10,
+                height: 10,
+                borderRadius: 999,
+                background: isVencido ? 'var(--color-error)' : (s.color || COLORS[0]),
+                flexShrink: 0,
+                transition: 'all 0.3s ease',
+                opacity: alreadyPaid ? 0.5 : 1,
+              }}
+            />
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <p style={itemTitle}>
+                {s.name}
+                {alreadyPaid && (
+                  <span style={{ 
+                    marginLeft: '0.5rem', 
+                    fontSize: '0.7rem', 
+                    color: '#10b981',
+                    fontWeight: 500 
+                  }}>
+                    ✓ Pagado este mes
+                  </span>
+                )}
+                {isVencido && !alreadyPaid && (
+                  <span style={{ 
+                    marginLeft: '0.5rem', 
+                    fontSize: '0.7rem', 
+                    color: 'var(--color-error)',
+                    fontWeight: 500 
+                  }}>
+                    ⚠️ {daysOverdue} {daysOverdue === 1 ? 'día' : 'días'} atrasado
+                  </span>
+                )}
+              </p>
+              <p style={itemSub}>{formatDate(isoDate)}</p>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexShrink: 0 }}>
+            <div style={{ textAlign: 'right' }}>
+              <p style={itemAmount}>{formatCurrency(s.price, currency)}</p>
+              <p
+                style={{
+                  ...itemSub,
+                  color: isVencido ? 'var(--color-error)' : (daysUntilDate === 0 ? 'var(--color-warning)' : 'var(--color-text-muted)'),
+                  fontWeight: isVencido ? 600 : 400,
+                }}
+              >
+                {isVencido 
+                  ? `${daysOverdue} ${daysOverdue === 1 ? 'día' : 'días'} atrasado` 
+                  : (daysUntilDate === 0 ? 'Hoy' : daysUntilDate === 1 ? 'Mañana' : `${daysUntilDate}d`)}
+              </p>
+            </div>
+
+            <button
+              onClick={() => handleConfirmPayment(s)}
+              disabled={isDisabled}
+              style={{
+                background: alreadyPaid 
+                  ? '#6b7280' 
+                  : isSuccess 
+                    ? '#10b981' 
+                    : isVencido
+                      ? 'var(--color-error)'
+                      : 'var(--color-primary)',
+                border: 'none',
+                borderRadius: '0.5rem',
+                padding: '0.5rem',
+                cursor: isDisabled ? 'not-allowed' : 'pointer',
+                opacity: isDisabled ? 0.5 : 1,
+                transition: 'all 0.2s ease',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                minWidth: 36,
+                minHeight: 36,
+                transform: isSuccess ? 'scale(1.1)' : 'scale(1)',
+              }}
+              title={alreadyPaid ? 'Ya fue pagado este mes' : 'Confirmar pago'}
+            >
+              {isConfirming ? (
+                <Loader2 size={16} style={{ animation: 'spin 1s linear infinite', color: 'white' }} />
+              ) : alreadyPaid ? (
+                <CheckCheck size={16} color="white" />
+              ) : isSuccess ? (
+                <Sparkles size={16} color="white" style={{ animation: 'sparkle 0.5s ease-out' }} />
+              ) : (
+                <CheckCircle size={16} color="white" />
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div style={{ padding: '1.5rem', width: '100%', maxWidth: '100%', overflowX: 'hidden' }} className="dashboard-page">
       {toast && (
@@ -261,7 +512,7 @@ export default function Dashboard() {
         />
       )}
 
-      {/* 3 BARBITAS HORIZONTALES - como te gusta */}
+      {/* 3 Barritas horizontales */}
       <div
         style={{
           display: 'grid',
@@ -299,15 +550,34 @@ export default function Dashboard() {
         />
       </div>
 
-      {/* Grid principal - 2 columnas en desktop, 1 en móvil */}
+      {/* Sección de VENCIDOS - prioridad máxima */}
+      {vencidos.length > 0 && (
+        <section style={{ ...panelStyle, marginBottom: '1rem', border: '1px solid var(--color-error)' }}>
+          <div style={sectionHead}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <AlertCircle size={18} style={{ color: 'var(--color-error)' }} />
+              <h2 style={{ ...sectionTitle, color: 'var(--color-error)' }}>⚠️ Pagos Vencidos</h2>
+            </div>
+            <span style={{ ...sectionMeta, color: 'var(--color-error)', background: 'color-mix(in oklch, var(--color-error) 15%, transparent)', padding: '0.25rem 0.5rem', borderRadius: '2rem' }}>
+              {vencidos.length} atrasado{vencidos.length > 1 ? 's' : ''}
+            </span>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.625rem', width: '100%' }}>
+            {vencidos.map(s => renderPaymentItem(s, 'vencido'))}
+          </div>
+        </section>
+      )}
+
+      {/* Grid principal */}
       <div className="dashboard-grid">
+        {/* Sección Próximos cobros */}
         <section style={{ ...panelStyle, display: 'flex', flexDirection: 'column', width: '100%', minWidth: 0 }}>
           <div style={sectionHead}>
-            <h2 style={sectionTitle}>Hoy y mañana</h2>
-            <span style={sectionMeta}>{todayOrTomorrow.length} pendientes</span>
+            <h2 style={sectionTitle}>Próximos cobros</h2>
+            <span style={sectionMeta}>{hoy.length + manana.length + proximos.length} pendientes</span>
           </div>
 
-          {!todayOrTomorrow.length ? (
+          {hoy.length === 0 && manana.length === 0 && proximos.length === 0 ? (
             <div style={emptyTodayState}>
               <img src="/logo1.png" alt="App Logo" style={emptyWatermark} />
               <div
@@ -323,142 +593,46 @@ export default function Dashboard() {
                 </div>
                 <p style={emptyTitle}>Todo tranquilo por ahora</p>
                 <p style={emptyDesc}>
-                  No hay cobros programados para hoy ni mañana.
+                  No hay cobros programados para los próximos días.
                 </p>
               </div>
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.625rem', width: '100%' }}>
-              {todayOrTomorrow.map((s) => {
-                const iso = toISODate(s.nextBillingDate)
-                const d = daysUntil(iso)
-                const isConfirming = confirmingId === s.id
-                const isSuccess = successId === s.id
-                const today = new Date()
-                const alreadyPaid = isAlreadyPaidThisMonth(s.id, today)
-                const isDisabled = isConfirming || loadingSubscriptions || alreadyPaid
-
-                return (
-                  <div 
-                    key={s.id} 
-                    style={{
-                      ...itemStyle,
-                      animation: isSuccess ? 'successPulse 0.5s ease-out' : 'none',
-                      background: isSuccess 
-                        ? 'color-mix(in oklch, #10b981 15%, var(--color-surface-2))' 
-                        : alreadyPaid 
-                          ? 'color-mix(in oklch, #6b7280 10%, var(--color-surface-2))'
-                          : 'var(--color-surface-2)',
-                      transition: 'all 0.3s ease',
-                      opacity: alreadyPaid ? 0.7 : 1,
-                      width: '100%',
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: '0.75rem',
-                        minWidth: 0,
-                        width: '100%',
-                        flexWrap: 'wrap',
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '0.75rem',
-                          minWidth: 0,
-                          flex: 1,
-                        }}
-                      >
-                        <span
-                          style={{
-                            width: 10,
-                            height: 10,
-                            borderRadius: 999,
-                            background: s.color || COLORS[0],
-                            flexShrink: 0,
-                            transition: 'all 0.3s ease',
-                            opacity: alreadyPaid ? 0.5 : 1,
-                          }}
-                        />
-                        <div style={{ minWidth: 0, flex: 1 }}>
-                          <p style={itemTitle}>
-                            {s.name}
-                            {alreadyPaid && (
-                              <span style={{ 
-                                marginLeft: '0.5rem', 
-                                fontSize: '0.7rem', 
-                                color: '#10b981',
-                                fontWeight: 500 
-                              }}>
-                                ✓ Pagado este mes
-                              </span>
-                            )}
-                          </p>
-                          <p style={itemSub}>{formatDate(iso)}</p>
-                        </div>
-                      </div>
-
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexShrink: 0 }}>
-                        <div style={{ textAlign: 'right' }}>
-                          <p style={itemAmount}>{formatCurrency(s.price, currency)}</p>
-                          <p
-                            style={{
-                              ...itemSub,
-                              color: d === 0 ? 'var(--color-error)' : 'var(--color-text-muted)',
-                            }}
-                          >
-                            {d === 0 ? 'Hoy' : 'Mañana'}
-                          </p>
-                        </div>
-
-                        <button
-                          onClick={() => handleConfirmPayment(s)}
-                          disabled={isDisabled}
-                          style={{
-                            background: alreadyPaid 
-                              ? '#6b7280' 
-                              : isSuccess 
-                                ? '#10b981' 
-                                : 'var(--color-primary)',
-                            border: 'none',
-                            borderRadius: '0.5rem',
-                            padding: '0.5rem',
-                            cursor: isDisabled ? 'not-allowed' : 'pointer',
-                            opacity: isDisabled ? 0.5 : 1,
-                            transition: 'all 0.2s ease',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            minWidth: 36,
-                            minHeight: 36,
-                            transform: isSuccess ? 'scale(1.1)' : 'scale(1)',
-                          }}
-                          title={alreadyPaid ? 'Ya fue pagado este mes' : 'Confirmar pago'}
-                        >
-                          {isConfirming ? (
-                            <Loader2 size={16} style={{ animation: 'spin 1s linear infinite', color: 'white' }} />
-                          ) : alreadyPaid ? (
-                            <CheckCheck size={16} color="white" />
-                          ) : isSuccess ? (
-                            <Sparkles size={16} color="white" style={{ animation: 'sparkle 0.5s ease-out' }} />
-                          ) : (
-                            <CheckCircle size={16} color="white" />
-                          )}
-                        </button>
-                      </div>
-                    </div>
+              {/* Hoy */}
+              {hoy.length > 0 && (
+                <>
+                  <div style={{ marginTop: '0.25rem', marginBottom: '0.25rem' }}>
+                    <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--color-warning)', background: 'color-mix(in oklch, var(--color-warning) 15%, transparent)', padding: '0.2rem 0.5rem', borderRadius: '2rem' }}>🔥 HOY</span>
                   </div>
-                )
-              })}
+                  {hoy.map(s => renderPaymentItem(s, 'hoy'))}
+                </>
+              )}
+              
+              {/* Mañana */}
+              {manana.length > 0 && (
+                <>
+                  <div style={{ marginTop: '0.25rem', marginBottom: '0.25rem' }}>
+                    <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--color-primary)', background: 'color-mix(in oklch, var(--color-primary) 15%, transparent)', padding: '0.2rem 0.5rem', borderRadius: '2rem' }}>📅 MAÑANA</span>
+                  </div>
+                  {manana.map(s => renderPaymentItem(s, 'manana'))}
+                </>
+              )}
+              
+              {/* Próximos 7 días */}
+              {proximos.length > 0 && (
+                <>
+                  <div style={{ marginTop: '0.25rem', marginBottom: '0.25rem' }}>
+                    <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--color-text-muted)', background: 'var(--color-surface-offset)', padding: '0.2rem 0.5rem', borderRadius: '2rem' }}>📆 PRÓXIMOS DÍAS</span>
+                  </div>
+                  {proximos.map(s => renderPaymentItem(s, 'proximo'))}
+                </>
+              )}
             </div>
           )}
         </section>
 
+        {/* Sección Estado general */}
         <section style={panelStyle}>
           <div style={sectionHead}>
             <h2 style={sectionTitle}>Estado general</h2>
@@ -480,6 +654,13 @@ export default function Dashboard() {
               <span style={miniLabel}>Gasto mensual</span>
               <strong style={miniValue}>{formatCurrency(monthly, currency)}</strong>
             </div>
+            
+            {vencidos.length > 0 && (
+              <div style={{ ...miniRow, background: 'color-mix(in oklch, var(--color-error) 10%, transparent)', border: '1px solid color-mix(in oklch, var(--color-error) 20%, transparent)' }}>
+                <span style={{ ...miniLabel, color: 'var(--color-error)' }}>Pagos atrasados</span>
+                <strong style={{ ...miniValue, color: 'var(--color-error)' }}>{vencidos.length}</strong>
+              </div>
+            )}
           </div>
         </section>
       </div>
@@ -554,51 +735,6 @@ export default function Dashboard() {
   )
 }
 
-function getNextBillingDate(billingDate, cycle) {
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  const start = new Date(billingDate + 'T00:00:00')
-  let current = new Date(start)
-
-  while (current < today) {
-    current = addCycle(current, cycle)
-  }
-
-  return current
-}
-
-function addCycle(date, cycle) {
-  const newDate = new Date(date)
-  const currentDay = newDate.getDate()
-
-  switch (cycle) {
-    case 'weekly':
-      newDate.setDate(newDate.getDate() + 7)
-      break
-    case 'monthly':
-      newDate.setMonth(newDate.getMonth() + 1)
-      if (newDate.getDate() !== currentDay) newDate.setDate(0)
-      break
-    case 'biannual':
-      newDate.setMonth(newDate.getMonth() + 6)
-      if (newDate.getDate() !== currentDay) newDate.setDate(0)
-      break
-    case 'annual':
-      newDate.setFullYear(newDate.getFullYear() + 1)
-      break
-    default:
-      break
-  }
-
-  return newDate
-}
-
-function toISODate(date) {
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60000)
-    .toISOString()
-    .slice(0, 10)
-}
-
 const panelStyle = {
   background: 'var(--color-surface)',
   border: '1px solid color-mix(in oklch, var(--color-text) 8%, transparent)',
@@ -628,8 +764,6 @@ const sectionMeta = {
 }
 
 const itemStyle = {
-  background: 'var(--color-surface-2)',
-  border: '1px solid color-mix(in oklch, var(--color-text) 6%, transparent)',
   borderRadius: '0.85rem',
   padding: '0.875rem 1rem',
   width: '100%',

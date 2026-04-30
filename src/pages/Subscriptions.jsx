@@ -14,7 +14,7 @@ import Modal from '../components/ui/Modal'
 import Button from '../components/ui/Button'
 import Badge from '../components/ui/Badge'
 import { useToast } from '../components/ui/Toast'
-import { CreditCard, Trash2, Pencil, Inbox, CheckCircle, Loader2, Sparkles } from 'lucide-react'
+import { CreditCard, Trash2, Pencil, Inbox, CheckCircle, Loader2, Sparkles, Filter, ChevronDown, CalendarCheck, CalendarX } from 'lucide-react'
 
 const inp = {
   width: '100%',
@@ -90,6 +90,7 @@ export default function Subscriptions() {
     confirmPayment,
     payments = [],
     userId,
+    fetchPaymentHistory,
   } = useStore()
 
   const toast = useToast()
@@ -97,6 +98,8 @@ export default function Subscriptions() {
   const [search, setSearch] = useState('')
   const [catFilter, setCat] = useState('')
   const [statusFilter, setStatus] = useState('')
+  const [paidFilter, setPaidFilter] = useState('all') // 'all', 'paid', 'unpaid'
+  const [showFilters, setShowFilters] = useState(false)
   const [formOpen, setFormOpen] = useState(false)
   const [detailOpen, setDetail] = useState(false)
   const [editing, setEditing] = useState(null)
@@ -105,6 +108,13 @@ export default function Subscriptions() {
   const [confirmingId, setConfirmingId] = useState(null)
   const [successId, setSuccessId] = useState(null)
   const [toastMsg, setToastMsg] = useState(null)
+
+  // Cargar historial de pagos al montar
+  useEffect(() => {
+    if (userId) {
+      fetchPaymentHistory()
+    }
+  }, [userId, fetchPaymentHistory])
 
   // Función para verificar si una suscripción ya fue pagada este mes
   const isAlreadyPaidThisMonth = (subscriptionId) => {
@@ -153,16 +163,35 @@ export default function Subscriptions() {
     }
   }
 
+  // Filtrar suscripciones con todos los criterios
   const filtered = useMemo(() => {
-    return subscriptions.filter((s) => {
+    let result = subscriptions.filter((s) => {
       if (search && !s.name.toLowerCase().includes(search.toLowerCase())) return false
       if (catFilter && s.category !== catFilter) return false
       if (statusFilter && s.status !== statusFilter) return false
       return true
     })
-  }, [subscriptions, search, catFilter, statusFilter])
+    
+    // Filtrar por estado de pago del mes
+    if (paidFilter === 'paid') {
+      result = result.filter(s => isAlreadyPaidThisMonth(s.id))
+    } else if (paidFilter === 'unpaid') {
+      result = result.filter(s => !isAlreadyPaidThisMonth(s.id) && s.status === 'active')
+    }
+    
+    return result
+  }, [subscriptions, search, catFilter, statusFilter, paidFilter, payments])
 
   const selected = subscriptions.find((s) => s.id === selectedId)
+
+  // Estadísticas rápidas
+  const stats = useMemo(() => {
+    const total = subscriptions.length
+    const paid = subscriptions.filter(s => isAlreadyPaidThisMonth(s.id)).length
+    const unpaid = subscriptions.filter(s => !isAlreadyPaidThisMonth(s.id) && s.status === 'active').length
+    
+    return { total, paid, unpaid }
+  }, [subscriptions, payments])
 
   const openCreate = () => {
     setEditing(null)
@@ -261,55 +290,180 @@ export default function Subscriptions() {
         />
       )}
 
-      <div
-        className="filters-row"
-        style={{
-          display: 'flex',
-          gap: '0.625rem',
-          marginBottom: '1.25rem',
-          flexWrap: 'wrap',
-        }}
-      >
-        <input
-          style={inp}
-          className="sub-filter-input"
-          placeholder="Buscar..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-
-        <select
-          style={inp}
-          className="sub-filter-select"
-          value={catFilter}
-          onChange={(e) => setCat(e.target.value)}
-        >
-          <option value="">Todas las categorías</option>
-          {categories.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
-
-        <select
-          style={inp}
-          className="sub-filter-select"
-          value={statusFilter}
-          onChange={(e) => setStatus(e.target.value)}
-        >
-          <option value="">Todos los estados</option>
-          <option value="active">Activa</option>
-          <option value="paused">Pausada</option>
-          <option value="cancelled">Cancelada</option>
-        </select>
+      {/* Header con estadísticas */}
+      <div style={{ marginBottom: '1rem' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+          <h1 style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--color-text)', margin: 0 }}>
+            Suscripciones
+          </h1>
+          <div style={{ display: 'flex', gap: '0.5rem' }}>
+            <div style={{ display: 'flex', gap: '0.25rem', alignItems: 'center', background: 'var(--color-surface-2)', padding: '0.25rem 0.5rem', borderRadius: '0.5rem' }}>
+              <span style={{ fontSize: '0.7rem', color: '#10b981' }}>✓ {stats.paid}</span>
+              <span style={{ fontSize: '0.7rem', color: 'var(--color-text-muted)' }}>/</span>
+              <span style={{ fontSize: '0.7rem', color: 'var(--color-error)' }}>⚠️ {stats.unpaid}</span>
+              <span style={{ fontSize: '0.7rem', color: 'var(--color-text-muted)' }}>/</span>
+              <span style={{ fontSize: '0.7rem', color: 'var(--color-text-muted)' }}>📋 {stats.total}</span>
+            </div>
+            <button
+              onClick={() => setShowFilters(!showFilters)}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.25rem',
+                padding: '0.25rem 0.5rem',
+                background: showFilters ? 'var(--color-primary)' : 'var(--color-surface-2)',
+                border: '1px solid var(--color-divider)',
+                borderRadius: '0.5rem',
+                color: showFilters ? 'white' : 'var(--color-text-muted)',
+                fontSize: '0.7rem',
+                cursor: 'pointer',
+              }}
+            >
+              <Filter size={12} />
+              Filtros
+              <ChevronDown size={10} style={{ transform: showFilters ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
+            </button>
+          </div>
+        </div>
       </div>
 
+      {/* Filtros expandibles */}
+      {showFilters && (
+        <div style={{
+          background: 'var(--color-surface)',
+          border: '1px solid var(--color-divider)',
+          borderRadius: '0.75rem',
+          padding: '1rem',
+          marginBottom: '1rem',
+        }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            {/* Filtro de búsqueda */}
+            <input
+              style={inp}
+              placeholder="🔍 Buscar suscripción..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+              {/* Filtro de categoría */}
+              <select
+                style={inp}
+                value={catFilter}
+                onChange={(e) => setCat(e.target.value)}
+              >
+                <option value="">Todas las categorías</option>
+                {categories.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+
+              {/* Filtro de estado */}
+              <select
+                style={inp}
+                value={statusFilter}
+                onChange={(e) => setStatus(e.target.value)}
+              >
+                <option value="">Todos los estados</option>
+                <option value="active">Activa</option>
+                <option value="paused">Pausada</option>
+                <option value="cancelled">Cancelada</option>
+              </select>
+            </div>
+
+            {/* Filtro de pago */}
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <button
+                onClick={() => setPaidFilter('all')}
+                style={{
+                  flex: 1,
+                  padding: '0.4rem',
+                  borderRadius: '0.5rem',
+                  background: paidFilter === 'all' ? 'var(--color-primary)' : 'var(--color-surface-2)',
+                  color: paidFilter === 'all' ? 'white' : 'var(--color-text-muted)',
+                  border: 'none',
+                  fontSize: '0.75rem',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '0.25rem',
+                }}
+              >
+                📋 Todas
+              </button>
+              <button
+                onClick={() => setPaidFilter('unpaid')}
+                style={{
+                  flex: 1,
+                  padding: '0.4rem',
+                  borderRadius: '0.5rem',
+                  background: paidFilter === 'unpaid' ? 'var(--color-error)' : 'var(--color-surface-2)',
+                  color: paidFilter === 'unpaid' ? 'white' : 'var(--color-error)',
+                  border: paidFilter === 'unpaid' ? 'none' : '1px solid var(--color-divider)',
+                  fontSize: '0.75rem',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '0.25rem',
+                }}
+              >
+                <CalendarX size={12} /> Por pagar ({stats.unpaid})
+              </button>
+              <button
+                onClick={() => setPaidFilter('paid')}
+                style={{
+                  flex: 1,
+                  padding: '0.4rem',
+                  borderRadius: '0.5rem',
+                  background: paidFilter === 'paid' ? '#10b981' : 'var(--color-surface-2)',
+                  color: paidFilter === 'paid' ? 'white' : '#10b981',
+                  border: paidFilter === 'paid' ? 'none' : '1px solid #10b981',
+                  fontSize: '0.75rem',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '0.25rem',
+                }}
+              >
+                <CalendarCheck size={12} /> Pagadas ({stats.paid})
+              </button>
+            </div>
+
+            {/* Reset filters */}
+            {(search || catFilter || statusFilter || paidFilter !== 'all') && (
+              <button
+                onClick={() => {
+                  setSearch('')
+                  setCat('')
+                  setStatus('')
+                  setPaidFilter('all')
+                }}
+                style={{
+                  padding: '0.3rem',
+                  background: 'var(--color-surface-2)',
+                  border: '1px solid var(--color-divider)',
+                  borderRadius: '0.5rem',
+                  color: 'var(--color-text-muted)',
+                  fontSize: '0.7rem',
+                  cursor: 'pointer',
+                }}
+              >
+                Limpiar todos los filtros
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Lista de suscripciones */}
       {!filtered.length ? (
         <div
           style={{
             textAlign: 'center',
-            padding: '4rem 1.5rem',
+            padding: '3rem 1.5rem',
             color: 'var(--color-text-muted)',
           }}
         >
@@ -323,7 +477,11 @@ export default function Subscriptions() {
           />
 
           <p style={{ fontSize: '0.875rem', margin: 0 }}>
-            No hay suscripciones.
+            {paidFilter === 'paid' 
+              ? 'No hay suscripciones pagadas este mes'
+              : paidFilter === 'unpaid'
+                ? '¡Todas tus suscripciones están al día! 🎉'
+                : 'No hay suscripciones'}
           </p>
 
           <button
@@ -342,33 +500,40 @@ export default function Subscriptions() {
           </button>
         </div>
       ) : (
-        <div
-          className="sub-grid"
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px,100%), 1fr))',
-            gap: '1rem',
-          }}
-        >
-          {filtered.map((s) => {
-            const alreadyPaid = isAlreadyPaidThisMonth(s.id)
-            const isConfirming = confirmingId === s.id
-            const isSuccess = successId === s.id
+        <>
+          {/* Result count */}
+          <div style={{ marginBottom: '0.75rem', fontSize: '0.7rem', color: 'var(--color-text-muted)' }}>
+            Mostrando {filtered.length} de {subscriptions.length} suscripciones
+          </div>
+          
+          <div
+            className="sub-grid"
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px,100%), 1fr))',
+              gap: '1rem',
+            }}
+          >
+            {filtered.map((s) => {
+              const alreadyPaid = isAlreadyPaidThisMonth(s.id)
+              const isConfirming = confirmingId === s.id
+              const isSuccess = successId === s.id
 
-            return (
-              <SubCard
-                key={s.id}
-                sub={s}
-                currency={currency}
-                onClick={() => openDetail(s)}
-                alreadyPaid={alreadyPaid}
-                isConfirming={isConfirming}
-                isSuccess={isSuccess}
-                onConfirmPayment={(e) => handleConfirmPayment(s, e)}
-              />
-            )
-          })}
-        </div>
+              return (
+                <SubCard
+                  key={s.id}
+                  sub={s}
+                  currency={currency}
+                  onClick={() => openDetail(s)}
+                  alreadyPaid={alreadyPaid}
+                  isConfirming={isConfirming}
+                  isSuccess={isSuccess}
+                  onConfirmPayment={(e) => handleConfirmPayment(s, e)}
+                />
+              )
+            })}
+          </div>
+        </>
       )}
 
       <Modal
@@ -424,17 +589,6 @@ export default function Subscriptions() {
         @media (max-width: 640px) {
           .subscriptions-page {
             padding: 1rem !important;
-          }
-
-          .filters-row {
-            flex-direction: column;
-            gap: 0.75rem !important;
-          }
-
-          .sub-filter-input,
-          .sub-filter-select {
-            max-width: none !important;
-            width: 100% !important;
           }
 
           .sub-grid {

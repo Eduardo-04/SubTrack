@@ -6,8 +6,11 @@ import {
   CheckCircle, TrendingUp, Wallet, Filter, ChevronDown, 
   PieChart, BarChart3, Download, Share2, Award, 
   Zap, Target, Percent, DollarSign, Calendar, 
-  Sparkles, X
+  Sparkles, X, Link as LinkIcon
 } from 'lucide-react'
+
+const APP_URL = 'https://subtrack.gincode.net/'
+const APP_NAME = 'SubTrack'
 
 export default function Timeline() {
   const { payments, fetchPaymentHistory, loadingPayments, currency } = useStore()
@@ -159,7 +162,7 @@ export default function Timeline() {
     return Object.entries(groups)
   }, [filteredPayments])
 
-  // Exportar datos a CSV
+  // Exportar datos a CSV con crédito
   const exportToCSV = () => {
     const headers = ['Fecha', 'Suscripción', 'Categoría', 'Monto', 'Moneda']
     const rows = filteredPayments.map(p => [
@@ -170,7 +173,13 @@ export default function Timeline() {
       currency
     ])
     
-    const csvContent = [headers, ...rows].map(row => row.join(',')).join('\n')
+    // Agregar filas de crédito al final
+    const creditRows = [
+      ['', '', '', '', ''],
+      ['', '', `Exportado con ${APP_NAME} - ${APP_URL}`, '', '']
+    ]
+    
+    const csvContent = [headers, ...rows, ...creditRows].map(row => row.join(',')).join('\n')
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
     const link = document.createElement('a')
     const url = URL.createObjectURL(blob)
@@ -182,28 +191,39 @@ export default function Timeline() {
     URL.revokeObjectURL(url)
   }
 
-  // Compartir resumen
+  // Compartir resumen con link
   const shareSummary = async () => {
-    const summary = `📊 Resumen de pagos ${selectedYear}\n\n` +
+    const summary = `📊 *Resumen de pagos ${selectedYear}* 📊\n\n` +
       `💰 Total gastado: ${formatCurrency(stats.total, currency)}\n` +
       `📦 Total pagos: ${stats.count}\n` +
       `⭐ Promedio: ${formatCurrency(stats.average, currency)}\n` +
       `🏆 Categoría top: ${stats.topCategory?.name || 'N/A'}\n\n` +
-      `📅 Este mes: ${formatCurrency(stats.thisMonthTotal, currency)}`
+      `📅 Este mes: ${formatCurrency(stats.thisMonthTotal, currency)}\n\n` +
+      `📱 Gestiona tus suscripciones con ${APP_NAME}\n` +
+      `🔗 ${APP_URL}`
     
     if (navigator.share) {
       try {
         await navigator.share({
-          title: 'Mi resumen de suscripciones',
-          text: summary
+          title: `Mi resumen de suscripciones - ${APP_NAME}`,
+          text: summary,
+          url: APP_URL
         })
       } catch (err) {
         console.log('Error al compartir:', err)
+        await navigator.clipboard.writeText(summary)
+        alert('✅ Resumen copiado al portapapeles')
       }
     } else {
-      navigator.clipboard.writeText(summary)
+      await navigator.clipboard.writeText(summary)
       alert('✅ Resumen copiado al portapapeles')
     }
+  }
+
+  // Copiar link de la app
+  const copyAppLink = async () => {
+    await navigator.clipboard.writeText(APP_URL)
+    alert('✅ Link de SubTrack copiado al portapapeles')
   }
 
   if (loadingPayments && payments.length === 0) {
@@ -332,6 +352,7 @@ export default function Timeline() {
                 gap: '0.5rem',
                 fontSize: '0.75rem'
               }}
+              title="Exportar a CSV"
             >
               <Download size={14} />
               Exportar
@@ -351,9 +372,30 @@ export default function Timeline() {
                 gap: '0.5rem',
                 fontSize: '0.75rem'
               }}
+              title="Compartir resumen"
             >
               <Share2 size={14} />
               Compartir
+            </button>
+
+            <button
+              onClick={copyAppLink}
+              style={{
+                padding: '0.5rem 0.75rem',
+                background: 'var(--color-surface)',
+                border: '1px solid var(--color-divider)',
+                borderRadius: '0.5rem',
+                color: 'var(--color-text-muted)',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                fontSize: '0.75rem'
+              }}
+              title="Copiar link de SubTrack"
+            >
+              <LinkIcon size={14} />
+              Link
             </button>
 
             {/* Botón filtro */}
@@ -865,6 +907,28 @@ export default function Timeline() {
           )}
         </>
       )}
+
+      {/* Footer con crédito */}
+      <div style={{
+        marginTop: '2rem',
+        paddingTop: '1rem',
+        borderTop: '1px solid var(--color-divider)',
+        textAlign: 'center',
+        fontSize: '0.7rem',
+        color: 'var(--color-text-muted)'
+      }}>
+        <p>
+          Gestionado con <strong style={{ color: 'var(--color-primary)' }}>{APP_NAME}</strong> •{' '}
+          <a 
+            href={APP_URL} 
+            target="_blank" 
+            rel="noopener noreferrer"
+            style={{ color: 'var(--color-primary)', textDecoration: 'none' }}
+          >
+            {APP_URL}
+          </a>
+        </p>
+      </div>
 
       <style>{`
         @keyframes spin {

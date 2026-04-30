@@ -37,6 +37,109 @@ function daysFromNow(date) {
   return Math.ceil((date - today) / (1000 * 60 * 60 * 24))
 }
 
+// Componente KPI reutilizable con el mismo estilo que el Dashboard
+function KPI({ label, value, sub, icon: Icon, tone = 'default' }) {
+  const toneStyles = {
+    default: {
+      background: 'var(--color-surface)',
+      border: '1px solid color-mix(in oklch, var(--color-text) 8%, transparent)',
+      valueColor: 'var(--color-text)',
+      labelColor: 'var(--color-text-muted)',
+      iconBg: 'var(--color-surface-offset)',
+      iconColor: 'var(--color-primary)',
+    },
+    accent: {
+      background: 'color-mix(in oklch, var(--color-primary) 7%, var(--color-surface))',
+      border: '1px solid color-mix(in oklch, var(--color-primary) 18%, transparent)',
+      valueColor: 'var(--color-text)',
+      labelColor: 'var(--color-text-muted)',
+      iconBg: 'color-mix(in oklch, var(--color-primary) 12%, var(--color-surface))',
+      iconColor: 'var(--color-primary)',
+    },
+  }
+
+  const t = toneStyles[tone] || toneStyles.default
+
+  return (
+    <div
+      style={{
+        background: t.background,
+        border: t.border,
+        borderRadius: '0.875rem',
+        padding: '1rem',
+        minWidth: 0,
+      }}
+    >
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '0.75rem',
+          marginBottom: '0.75rem',
+        }}
+      >
+        {Icon && (
+          <div
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: '0.75rem',
+              background: t.iconBg,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}
+          >
+            <Icon size={18} color={t.iconColor} />
+          </div>
+        )}
+
+        <p
+          style={{
+            fontSize: '0.7rem',
+            fontWeight: 700,
+            textTransform: 'uppercase',
+            letterSpacing: '0.06em',
+            color: t.labelColor,
+            margin: 0,
+          }}
+        >
+          {label}
+        </p>
+      </div>
+
+      <p
+        style={{
+          fontSize: 'clamp(1.25rem, 2vw, 1.85rem)',
+          fontWeight: 800,
+          color: t.valueColor,
+          fontVariantNumeric: 'tabular-nums',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap',
+          margin: 0,
+          lineHeight: 1.1,
+        }}
+      >
+        {value}
+      </p>
+
+      {sub && (
+        <p
+          style={{
+            fontSize: '0.75rem',
+            color: 'var(--color-text-muted)',
+            marginTop: '0.35rem',
+          }}
+        >
+          {sub}
+        </p>
+      )}
+    </div>
+  )
+}
+
 export default function Analytics() {
   const { subscriptions = [], currency } = useStore()
   const [period, setPeriod] = useState('30')
@@ -65,7 +168,6 @@ export default function Analytics() {
     const servicesInCategory = active.filter(s => (s.category || 'Otros') === topCategory)
     if (servicesInCategory.length === 0) return null
     
-    // Calcular costo anual de cada servicio
     const withAnnualCost = servicesInCategory.map(s => ({
       ...s,
       annualCost: s.price * (CYCLE_TO_MONTHLY[s.cycle] * 12)
@@ -75,23 +177,19 @@ export default function Analytics() {
     return mostExpensive
   }, [active, topCategory])
 
-  // Ahorro potencial realista (20-30% del gasto total)
+  // Ahorro potencial
   const potentialSavings = useMemo(() => {
-    // Opción 1: Cancelar el servicio más caro
     const mostExpensiveService = active.map(s => ({
       ...s,
       annualCost: s.price * (CYCLE_TO_MONTHLY[s.cycle] * 12)
     })).sort((a, b) => b.annualCost - a.annualCost)[0]
     
     const cancelExpensive = mostExpensiveService?.annualCost || 0
-    
-    // Opción 2: Optimizar categoría top (reducir 25%)
     const optimizeTopCategory = topCategoryYearly * 0.25
     
-    // Opción 3: Cambiar servicios semanales a mensuales
     const weeklyServices = active.filter(s => s.cycle === 'weekly')
     const weeklySavings = weeklyServices.reduce((sum, s) => {
-      const monthlyEquivalent = s.price * 4.33 // Promedio de semanas por mes
+      const monthlyEquivalent = s.price * 4.33
       const currentMonthly = s.price * CYCLE_TO_MONTHLY[s.cycle]
       return sum + (currentMonthly - monthlyEquivalent) * 12
     }, 0)
@@ -109,10 +207,6 @@ export default function Analytics() {
       convertWeeklyToMonthly: {
         amount: Math.max(0, weeklySavings),
         description: `Cambiando ${weeklyServices.length} servicio(s) semanal(es) a mensual`
-      },
-      best: {
-        amount: Math.max(cancelExpensive, optimizeTopCategory, weeklySavings),
-        description: ''
       }
     }
   }, [active, topCategory, topCategoryYearly])
@@ -195,7 +289,7 @@ export default function Analytics() {
   }, [totalMonthlySpend, potentialSavings, cycles, topCategory, topCategoryMonthly, topCategoryYearly, currency])
 
   return (
-    <div className="analytics-page" style={{ padding: '1.5rem' }}>
+    <div className="analytics-page" style={{ padding: '1.5rem', width: '100%', maxWidth: '100%', overflowX: 'hidden' }}>
       {/* Header */}
       <div style={{ marginBottom: '1.5rem' }}>
         <h1 style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--color-text)', marginBottom: '0.25rem' }}>
@@ -206,50 +300,51 @@ export default function Analytics() {
         </p>
       </div>
 
-      {/* KPIs principales */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-        gap: '1rem',
-        marginBottom: '1.5rem'
-      }}>
-        <div style={{ ...card, textAlign: 'center' }}>
-          <DollarSign size={20} style={{ color: 'var(--color-primary)', marginBottom: '0.5rem' }} />
-          <p style={{ fontSize: '0.7rem', color: 'var(--color-text-muted)', textTransform: 'uppercase' }}>Gasto mensual</p>
-          <p style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--color-text)' }}>
-            {formatCurrency(totalMonthlySpend, currency)}
-          </p>
-          <p style={{ fontSize: '0.65rem', color: 'var(--color-text-muted)' }}>
-            {formatCurrency(totalMonthlySpend * 12, currency)}/año
-          </p>
-        </div>
-        
-        <div style={{ ...card, textAlign: 'center' }}>
-          <Calendar size={20} style={{ color: 'var(--color-primary)', marginBottom: '0.5rem' }} />
-          <p style={{ fontSize: '0.7rem', color: 'var(--color-text-muted)', textTransform: 'uppercase' }}>Suscripciones activas</p>
-          <p style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--color-text)' }}>
-            {totalActive}
-          </p>
-        </div>
-        
-        <div style={{ ...card, textAlign: 'center' }}>
-          <Clock size={20} style={{ color: 'var(--color-primary)', marginBottom: '0.5rem' }} />
-          <p style={{ fontSize: '0.7rem', color: 'var(--color-text-muted)', textTransform: 'uppercase' }}>Próximos {period} días</p>
-          <p style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--color-text)' }}>
-            {formatCurrency(periodTotal, currency)}
-          </p>
-        </div>
+      {/* ✅ 3 KPIs horizontales - Mismo estilo que el Dashboard */}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+          gap: '1rem',
+          marginBottom: '1.5rem',
+          width: '100%',
+        }}
+      >
+        <KPI
+          label="Gasto mensual"
+          value={formatCurrency(totalMonthlySpend, currency)}
+          sub={`${formatCurrency(totalMonthlySpend * 12, currency)}/año`}
+          icon={DollarSign}
+          tone="accent"
+        />
+
+        <KPI
+          label="Suscripciones activas"
+          value={totalActive}
+          sub={`${subscriptions.length} totales`}
+          icon={Calendar}
+        />
+
+        <KPI
+          label={`Próximos ${period} días`}
+          value={formatCurrency(periodTotal, currency)}
+          sub="Cobros programados"
+          icon={Clock}
+        />
       </div>
 
-      {/* Sección de Ahorro Potencial - Mejorada */}
+      {/* Sección de Ahorro Potencial */}
       <div style={{ ...card, marginBottom: '1.5rem', background: 'linear-gradient(135deg, color-mix(in oklch, #10b981 8%, var(--color-surface)) 0%, var(--color-surface) 100%)', border: '1px solid color-mix(in oklch, #10b981 20%, transparent)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem' }}>
           <Lightbulb size={18} style={{ color: '#10b981' }} />
           <h3 style={{ ...cardTitle, marginBottom: 0, color: '#10b981' }}>Oportunidades de ahorro</h3>
         </div>
         
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '1rem' }}>
-          {/* Cancelar servicio más caro */}
+        <div style={{ 
+          display: 'grid', 
+          gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', 
+          gap: '1rem' 
+        }}>
           {potentialSavings.cancelMostExpensive.amount > 0 && (
             <div style={{ padding: '0.75rem', background: 'color-mix(in oklch, #ef4444 10%, transparent)', borderRadius: '0.75rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
@@ -260,12 +355,11 @@ export default function Analytics() {
                 {formatCurrency(potentialSavings.cancelMostExpensive.amount, currency)}
               </p>
               <p style={{ fontSize: '0.7rem', color: 'var(--color-text-muted)' }}>
-                Cancelando "{potentialSavings.cancelMostExpensive.name}"
+                Cancelando "{potentialSavings.cancelMostExpensive.name.length > 25 ? potentialSavings.cancelMostExpensive.name.substring(0, 25) + '...' : potentialSavings.cancelMostExpensive.name}"
               </p>
             </div>
           )}
 
-          {/* Optimizar categoría top */}
           {potentialSavings.optimizeTopCategory.amount > 0 && (
             <div style={{ padding: '0.75rem', background: 'color-mix(in oklch, #f59e0b 10%, transparent)', borderRadius: '0.75rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
@@ -276,12 +370,11 @@ export default function Analytics() {
                 {formatCurrency(potentialSavings.optimizeTopCategory.amount, currency)}
               </p>
               <p style={{ fontSize: '0.7rem', color: 'var(--color-text-muted)' }}>
-                Reduciendo 25% en "{topCategory || 'tu categoría principal'}"
+                Reduciendo 25% en "{topCategory?.length > 25 ? topCategory.substring(0, 25) + '...' : topCategory || 'tu categoría'}"
               </p>
             </div>
           )}
 
-          {/* Convertir semanales a mensuales */}
           {potentialSavings.convertWeeklyToMonthly.amount > 0 && (
             <div style={{ padding: '0.75rem', background: 'color-mix(in oklch, #6366f1 10%, transparent)', borderRadius: '0.75rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
@@ -303,12 +396,12 @@ export default function Analytics() {
         </p>
       </div>
 
-      {/* Grid principal */}
+      {/* Grid principal - 2 columnas en desktop, 1 en móvil */}
       <div
         className="analytics-top-grid"
         style={{
           display: 'grid',
-          gridTemplateColumns: '1fr 1fr',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
           gap: '1.25rem',
           marginBottom: '1.5rem',
         }}
@@ -332,6 +425,7 @@ export default function Analytics() {
                     gap: '0.75rem',
                     marginBottom: '0.375rem',
                     alignItems: 'center',
+                    flexWrap: 'wrap',
                   }}
                 >
                   <span
@@ -342,6 +436,7 @@ export default function Analytics() {
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
                       whiteSpace: 'nowrap',
+                      maxWidth: '140px',
                     }}
                   >
                     {cat}
@@ -388,7 +483,6 @@ export default function Analytics() {
                   />
                 </div>
                 
-                {/* Detalle anual */}
                 <div style={{ marginTop: '0.25rem' }}>
                   <p style={{ fontSize: '0.65rem', color: 'var(--color-text-muted)' }}>
                     {formatCurrency(val * 12, currency)}/año
@@ -417,6 +511,7 @@ export default function Analytics() {
                   alignItems: 'center',
                   gap: '0.75rem',
                   marginBottom: '0.875rem',
+                  flexWrap: 'wrap',
                 }}
               >
                 <div
@@ -436,7 +531,7 @@ export default function Analytics() {
                   </span>
                 </div>
 
-                <div style={{ minWidth: 0 }}>
+                <div style={{ minWidth: 0, flex: 1 }}>
                   <p
                     style={{
                       fontSize: '0.875rem',
@@ -467,7 +562,7 @@ export default function Analytics() {
               </p>
             </div>
             
-            <div style={{ display: 'flex', gap: '0.5rem' }}>
+            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
               {['30', '60', '90'].map(d => (
                 <button
                   key={d}
@@ -534,6 +629,7 @@ export default function Analytics() {
                         overflow: 'hidden',
                         textOverflow: 'ellipsis',
                         whiteSpace: 'nowrap',
+                        maxWidth: '140px',
                       }}
                     >
                       {s.name}
@@ -543,7 +639,7 @@ export default function Analytics() {
                     )}
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexShrink: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexShrink: 0, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                     <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
                       {formatDate(s.nextDate.toISOString().split('T')[0])}
                     </span>
@@ -602,10 +698,11 @@ export default function Analytics() {
           .analytics-page {
             padding: 1rem !important;
           }
+        }
 
-          .analytics-top-grid {
-            grid-template-columns: 1fr !important;
-            gap: 1rem !important;
+        @media (max-width: 640px) {
+          .analytics-page {
+            padding: 0.75rem !important;
           }
         }
       `}</style>

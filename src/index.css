@@ -4,54 +4,76 @@
 html { -webkit-font-smoothing: antialiased; scroll-behavior: smooth; }
 body { font-family: 'Satoshi', 'Inter', sans-serif; background: var(--color-bg); color: var(--color-text); min-height: 100dvh; }
 
+/* Modo Oscuro (Luna) - Default */
 :root, [data-theme="dark"] {
-  --color-bg: #171614; --color-surface: #1c1b19; --color-surface-2: #201f1d;
-  --color-surface-offset: #2d2c2a; --color-divider: #262523; --color-border: #393836;
-  --color-text: #cdccca; --color-text-muted: #797876; --color-text-faint: #5a5957;
-  --color-primary: #4f98a3; --color-primary-hover: #227f8b;
-  --color-success: #6daa45; --color-warning: #fdab43; --color-error: #dd6974;
+  --color-bg: #171614;
+  --color-surface: #1c1b19;
+  --color-surface-2: #201f1d;
+  --color-surface-offset: #2d2c2a;
+  --color-divider: #262523;
+  --color-border: #393836;
+  --color-text: #cdccca;
+  --color-text-muted: #797876;
+  --color-text-faint: #5a5957;
+  --color-primary: #4f98a3;
+  --color-primary-hover: #227f8b;
+  --color-success: #6daa45;
+  --color-warning: #fdab43;
+  --color-error: #dd6974;
 }
+
+/* Modo Claro (Sol) */
 [data-theme="light"] {
-  --color-bg: #f7f6f2; --color-surface: #f9f8f5; --color-surface-2: #fbfbf9;
-  --color-surface-offset: #edeae5; --color-divider: #dcd9d5; --color-border: #d4d1ca;
-  --color-text: #28251d; --color-text-muted: #7a7974; --color-text-faint: #bab9b4;
-  --color-primary: #01696f; --color-primary-hover: #0c4e54;
-  --color-success: #437a22; --color-warning: #da7101; --color-error: #a13544;
+  --color-bg: #f7f6f2;
+  --color-surface: #f9f8f5;
+  --color-surface-2: #fbfbf9;
+  --color-surface-offset: #edeae5;
+  --color-divider: #dcd9d5;
+  --color-border: #d4d1ca;
+  --color-text: #28251d;
+  --color-text-muted: #7a7974;
+  --color-text-faint: #bab9b4;
+  --color-primary: #01696f;
+  --color-primary-hover: #0c4e54;
+  --color-success: #437a22;
+  --color-warning: #da7101;
+  --color-error: #a13544;
 }
+
+/* 🌟 Modo Saturno (Naranja/Terroso) - NUEVO */
+[data-theme="saturn"] {
+  --color-bg: #1a1510;
+  --color-surface: #211b15;
+  --color-surface-2: #2a231c;
+  --color-surface-offset: #3a3128;
+  --color-divider: #2f2820;
+  --color-border: #4a3f34;
+  --color-text: #eedbc8;
+  --color-text-muted: #b8a28a;
+  --color-text-faint: #8a765e;
+  --color-primary: #e8672a;
+  --color-primary-hover: #d45a1f;
+  --color-success: #8b6b42;
+  --color-warning: #f0a34b;
+  --color-error: #c9563a;
+}
+
 a { text-decoration: none; }
 button { font-family: inherit; }
 :focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; border-radius: 4px; }
 ::-webkit-scrollbar { width: 6px; } ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--color-border); border-radius: 99px; }
 
-/* ✅ AGREGAR ESTO PARA MÓVIL - Evita desbordamientos */
-* {
-  max-width: 100%;
-}
+/* Prevenir desbordamiento en móvil */
+* { max-width: 100%; }
+html, body, #root { overflow-x: hidden; width: 100%; }
 
-html, body, #root {
-  overflow-x: hidden;
-  width: 100%;
-}
-
-/* ✅ Mejorar experiencia táctil en móvil */
+/* Mejorar experiencia táctil en móvil */
 @media (max-width: 768px) {
-  button, 
-  [role="button"],
-  .clickable {
+  button, [role="button"], .clickable {
     min-height: 44px;
     min-width: 44px;
   }
-  
-  /* Scroll más sutil en móvil */
-  ::-webkit-scrollbar {
-    width: 3px;
-  }
-}
-
-/* ✅ Prevenir zoom en inputs en iOS (mejora experiencia) */
-@media (max-width: 768px) {
-  input, select, textarea {
-    font-size: 16px;
-  }
+  ::-webkit-scrollbar { width: 3px; }
+  input, select, textarea { font-size: 16px; }
 }

@@ -11,6 +11,7 @@ import {
   Menu,
   X,
   Clock,
+  Zap,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { ToastProvider, useToast } from './components/ui/Toast'
@@ -50,6 +51,31 @@ const TITLES = {
   '/ajustes': 'Ajustes',
 }
 
+// Configuración de los 3 temas
+const THEMES = {
+  dark: { 
+    icon: Moon, 
+    label: 'Luna', 
+    next: 'light', 
+    color: '#4f98a3',
+    bgGradient: 'linear-gradient(135deg, #1a1a2e 0%, #16213e 100%)'
+  },
+  light: { 
+    icon: Sun, 
+    label: 'Sol', 
+    next: 'saturn', 
+    color: '#01696f',
+    bgGradient: 'linear-gradient(135deg, #f5f3ef 0%, #e8e6e1 100%)'
+  },
+  saturn: { 
+    icon: Zap, 
+    label: 'Saturno', 
+    next: 'dark', 
+    color: '#e8672a',
+    bgGradient: 'linear-gradient(135deg, #1a1510 0%, #2a231c 100%)'
+  }
+}
+
 function SidebarContent({ session, onNavigate }) {
   const navigate = useNavigate()
   const user = session?.user
@@ -81,7 +107,7 @@ function SidebarContent({ session, onNavigate }) {
         <img
           src={logoImg}
           alt="SubTrack Logo"
-          style={{ width: 150, height: 48, objectFit: 'contain' }}
+          style={{ width: '100%', maxWidth: '180px', height: 'auto', objectFit: 'contain' }}
         />
       </div>
 
@@ -115,7 +141,6 @@ function SidebarContent({ session, onNavigate }) {
         ))}
       </div>
 
-      {/* Perfil clickable - lleva a Ajustes */}
       <div style={{ padding: '0.75rem', borderTop: '1px solid var(--color-divider)' }}>
         <button
           onClick={goToSettings}
@@ -160,7 +185,16 @@ function SidebarContent({ session, onNavigate }) {
             }}
           >
             {avatarUrl ? (
-              <img src={avatarUrl} alt="Avatar" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              <img 
+                src={avatarUrl} 
+                alt="Avatar" 
+                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                onError={(e) => {
+                  e.target.style.display = 'none'
+                  e.target.parentElement.style.background = 'linear-gradient(135deg, var(--color-primary) 0%, color-mix(in oklch, var(--color-primary) 50%, black) 100%)'
+                  e.target.parentElement.textContent = displayInitial
+                }}
+              />
             ) : (
               displayInitial
             )}
@@ -239,7 +273,8 @@ function MobileSidebar({ open, onClose, session }) {
           position: 'fixed',
           top: 0,
           left: 0,
-          width: SIDEBAR_WIDTH,
+          width: '85%',
+          maxWidth: SIDEBAR_WIDTH,
           height: '100dvh',
           background: 'var(--color-surface)',
           borderRight: '1px solid var(--color-divider)',
@@ -273,7 +308,16 @@ function MobileSidebar({ open, onClose, session }) {
 }
 
 function AppInner({ session }) {
-  const [dark, setDark] = useState(true)
+  // ✅ 3 TEMAS: dark (Luna), light (Sol), saturn (Saturno)
+  const [themeMode, setThemeMode] = useState(() => {
+    const savedTheme = localStorage.getItem('subtrack_theme')
+    if (savedTheme && ['dark', 'light', 'saturn'].includes(savedTheme)) {
+      return savedTheme
+    }
+    const systemDark = window.matchMedia('(prefers-color-scheme: dark)').matches
+    return systemDark ? 'dark' : 'light'
+  })
+
   const [addOpen, setAddOpen] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [isMobile, setIsMobile] = useState(() => window.innerWidth <= 768)
@@ -283,6 +327,20 @@ function AppInner({ session }) {
 
   const store = useStore()
   const { categories, addSubscription, loadSubscriptions, setUserId } = store
+
+  // Aplicar tema al cargar y cuando cambie
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', themeMode)
+    localStorage.setItem('subtrack_theme', themeMode)
+  }, [themeMode])
+
+  const toggleTheme = () => {
+    setThemeMode(THEMES[themeMode].next)
+  }
+
+  const CurrentThemeIcon = THEMES[themeMode].icon
+  const currentThemeColor = THEMES[themeMode].color
+  const currentThemeLabel = THEMES[themeMode].label
 
   // Guardar userId en el store cuando hay session
   useEffect(() => {
@@ -314,12 +372,6 @@ function AppInner({ session }) {
     setMobileMenuOpen(false)
   }, [location.pathname])
 
-  const toggleTheme = () => {
-    const next = dark ? 'light' : 'dark'
-    document.documentElement.setAttribute('data-theme', next)
-    setDark(!dark)
-  }
-
   const handleSaveSubscription = async (data) => {
     try {
       await addSubscription(data, session.user.id)
@@ -349,79 +401,105 @@ function AppInner({ session }) {
           minHeight: '100dvh',
           background: 'var(--color-bg)',
           transition: 'margin-left 0.2s ease',
+          position: 'relative',
+          display: 'flex',
+          flexDirection: 'column',
         }}
       >
-        <header
+        {/* Header con sticky */}
+        <div
           style={{
             position: 'sticky',
             top: 0,
-            zIndex: 30,
-            background: 'color-mix(in oklch, var(--color-bg) 92%, transparent)',
-            backdropFilter: 'blur(10px)',
+            zIndex: 100,
+            background: 'var(--color-bg)',
             borderBottom: '1px solid var(--color-divider)',
-            minHeight: 56,
-            padding: isMobile ? '0 1rem' : '0 1.5rem',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '1rem',
+            width: '100%',
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0 }}>
-            {isMobile && (
-              <button
-                onClick={() => setMobileMenuOpen(true)}
-                style={iconBtn}
-                aria-label="Abrir menú"
+          <div
+            style={{
+              minHeight: 56,
+              padding: isMobile ? '0 1rem' : '0 1.5rem',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '1rem',
+              width: '100%',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0 }}>
+              {isMobile && (
+                <button
+                  onClick={() => setMobileMenuOpen(true)}
+                  style={iconBtn}
+                  aria-label="Abrir menú"
+                >
+                  <Menu size={20} />
+                </button>
+              )}
+
+              <span
+                style={{
+                  fontWeight: 700,
+                  color: 'var(--color-text)',
+                  fontSize: '0.9375rem',
+                  whiteSpace: 'nowrap',
+                }}
               >
-                <Menu size={20} />
+                {TITLES[location.pathname] || 'SubTrack'}
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexShrink: 0 }}>
+              {/* Botón de tema con 3 modos */}
+              <button 
+                onClick={toggleTheme} 
+                style={{
+                  ...iconBtn,
+                  background: `color-mix(in oklch, ${currentThemeColor} 15%, var(--color-surface))`,
+                  border: `1px solid color-mix(in oklch, ${currentThemeColor} 30%, transparent)`,
+                }} 
+                aria-label={`Tema ${currentThemeLabel}`}
+                title={`Tema actual: ${currentThemeLabel} (toca para cambiar a ${THEMES[themeMode].next === 'dark' ? 'Luna' : THEMES[themeMode].next === 'light' ? 'Sol' : 'Saturno'})`}
+              >
+                <CurrentThemeIcon size={16} style={{ color: currentThemeColor }} />
               </button>
-            )}
 
-            <span
-              style={{
-                fontWeight: 700,
-                color: 'var(--color-text)',
-                fontSize: '0.9375rem',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {TITLES[location.pathname] || 'SubTrack'}
-            </span>
+              <button
+                onClick={() => setAddOpen(true)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: isMobile ? 0 : '0.375rem',
+                  padding: isMobile ? '0.5rem' : '0.4375rem 0.875rem',
+                  borderRadius: '0.5rem',
+                  background: 'var(--color-primary)',
+                  color: '#fff',
+                  border: 'none',
+                  fontWeight: 600,
+                  fontSize: '0.875rem',
+                  cursor: 'pointer',
+                  transition: 'background 0.2s ease',
+                  width: isMobile ? 38 : 'auto',
+                  height: 38,
+                }}
+              >
+                <Plus size={15} />
+                {!isMobile && <span>Nueva</span>}
+              </button>
+            </div>
           </div>
+        </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.625rem', flexShrink: 0 }}>
-            <button onClick={toggleTheme} style={iconBtn} aria-label="Cambiar tema">
-              {dark ? <Sun size={18} /> : <Moon size={18} />}
-            </button>
-
-            <button
-              onClick={() => setAddOpen(true)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: isMobile ? 0 : '0.375rem',
-                padding: isMobile ? '0.5rem' : '0.4375rem 0.875rem',
-                borderRadius: '0.5rem',
-                background: 'var(--color-primary)',
-                color: '#fff',
-                border: 'none',
-                fontWeight: 600,
-                fontSize: '0.875rem',
-                cursor: 'pointer',
-                transition: 'background 0.2s ease',
-                minWidth: isMobile ? 38 : 'auto',
-                height: isMobile ? 38 : 'auto',
-              }}
-            >
-              <Plus size={15} />
-              {!isMobile && <span>Nueva</span>}
-            </button>
-          </div>
-        </header>
-
-        <main style={{ minWidth: 0 }}>
+        <main style={{ 
+          flex: 1,
+          minWidth: 0, 
+          width: '100%', 
+          maxWidth: '100%', 
+          overflowX: 'hidden',
+        }}>
           <Routes>
             <Route path="/" element={<Dashboard />} />
             <Route path="/suscripciones" element={<Subscriptions />} />
